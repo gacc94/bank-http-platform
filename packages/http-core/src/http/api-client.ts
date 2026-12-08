@@ -1,4 +1,4 @@
-import { mergeHeaders } from '../utils/headers';
+import { getHeaderCaseInsensitive, mergeHeaders } from '../utils/headers';
 import { buildRequestUrl, normalizeRoutePath } from '../utils/url';
 import { createHttpStatusError, normalizeUnknownError } from './errors';
 import { InterceptorManager, runInterceptorPipeline } from './interceptors';
@@ -41,17 +41,21 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             const loadingKey = options.loadingKey ?? normalizeRoutePath(path);
             stopLoading = options.trackLoading === false ? undefined : loading.start(loadingKey);
 
+            const mergedHeaders = mergeHeaders(
+                {
+                    Accept: 'application/json',
+                    'X-Correlation-Id': correlationId,
+                },
+                config.headers,
+                options.headers,
+            );
+            // Keep request/response/error correlationId aligned if config or per-request headers override X-Correlation-Id.
+            correlationId = getHeaderCaseInsensitive(mergedHeaders, 'x-correlation-id') ?? correlationId;
+
             const initialRequest: NormalizedRequest = {
                 method,
                 url: buildRequestUrl(config.baseUrl, path, options.params),
-                headers: mergeHeaders(
-                    {
-                        Accept: 'application/json',
-                        'X-Correlation-Id': correlationId,
-                    },
-                    config.headers,
-                    options.headers,
-                ),
+                headers: mergedHeaders,
                 body: options.body,
                 timeoutMs: options.timeoutMs ?? config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
                 signal: options.signal,
@@ -64,23 +68,32 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 interceptors.snapshot(),
                 initialRequest,
                 async (finalRequest) => {
+                    const effectiveCorrelationId =
+                        getHeaderCaseInsensitive(finalRequest.headers, 'x-correlation-id') ??
+                        finalRequest.correlationId;
+                    correlationId = effectiveCorrelationId;
+                    const requestWithId: NormalizedRequest =
+                        effectiveCorrelationId === finalRequest.correlationId
+                            ? finalRequest
+                            : { ...finalRequest, correlationId: effectiveCorrelationId };
+
                     const raw = await executeWithRetry(
                         async () => {
                             try {
-                                const result = await transport.send(finalRequest);
+                                const result = await transport.send(requestWithId);
                                 if (!result.ok) {
-                                    throw createHttpStatusError(result, finalRequest.correlationId);
+                                    throw createHttpStatusError(result, requestWithId.correlationId);
                                 }
                                 return result;
                             } catch (transportError) {
                                 // Normalize raw errors from custom transports before retry
                                 // evaluation so `retry.shouldRetry` always receives an HttpError.
-                                throw normalizeUnknownError(transportError, finalRequest.correlationId);
+                                throw normalizeUnknownError(transportError, requestWithId.correlationId);
                             }
                         },
-                        finalRequest.method,
+                        requestWithId.method,
                         effectiveRetry,
-                        finalRequest.signal,
+                        requestWithId.signal,
                     );
 
                     return {
@@ -88,7 +101,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                         status: raw.status,
                         headers: raw.headers,
                         durationMs: Math.round(performance.now() - startedAt),
-                        correlationId: finalRequest.correlationId,
+                        correlationId: requestWithId.correlationId,
                     };
                 },
             );
@@ -99,7 +112,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             let mapped = normalized;
             if (config.errorMapper) {
                 try {
-                    mapped = config.errorMapper(normalized);
+                    mapped = normalizeUnknownError(config.errorMapper(normalized), correlationId);
                 } catch {
                     // A faulty errorMapper must never escape un-normalized or bypass `onError`.
                     mapped = normalized;

@@ -9,7 +9,7 @@ export interface LoadingSnapshot {
 const INITIAL_SNAPSHOT: LoadingSnapshot = Object.freeze({
     isLoading: false,
     pendingCount: 0,
-    byKey: Object.freeze({}),
+    byKey: Object.freeze(Object.create(null) as Record<string, number>),
 });
 
 /**
@@ -68,7 +68,8 @@ export class LoadingManager extends Subscribable {
     }
 
     private commit(): void {
-        const byKey: Record<string, number> = {};
+        // Null-prototype map avoids prototype collisions for keys like `__proto__` or `toString`.
+        const byKey = Object.create(null) as Record<string, number>;
         for (const [k, count] of this.keyCounts) {
             byKey[k] = count;
         }

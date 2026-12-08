@@ -79,6 +79,21 @@ describe('LoadingManager', () => {
         stopSecond();
     });
 
+    it('tracks special Object.prototype keys like __proto__ and toString safely', () => {
+        const manager = new LoadingManager();
+
+        expect(manager.isKeyLoading('toString')).toBe(false);
+        expect(manager.isKeyLoading('__proto__')).toBe(false);
+
+        const stopProto = manager.start('__proto__');
+        expect(manager.isKeyLoading('__proto__')).toBe(true);
+        expect(manager.getSnapshot().byKey['__proto__']).toBe(1);
+
+        stopProto();
+        expect(manager.isKeyLoading('__proto__')).toBe(false);
+        expect(manager.getSnapshot().byKey['__proto__']).toBeUndefined();
+    });
+
     it('notifies subscribers on each transition and stops notifying after unsubscribe', () => {
         const manager = new LoadingManager();
         const listener = vi.fn<() => void>();

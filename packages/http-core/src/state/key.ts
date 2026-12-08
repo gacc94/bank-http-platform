@@ -1,9 +1,12 @@
 import { normalizeRoutePath } from '../utils/url';
 
 /**
- * Accepts either a plain REST path (e.g. `'/movements'`) for zero-boilerplate
- * usage or a structured tuple (e.g. `['/movements', { page: 1 }]`) when
- * parameterizing resources with filter objects.
+ * Resource cache key contract:
+ * - **String keys** identify canonical REST paths (e.g. `'/movements'`, `'/accounts/42'`).
+ *   Query strings and origins are stripped during normalization so prefix invalidation
+ *   stays predictable.
+ * - **Tuple keys** must be used whenever a resource depends on query parameters or
+ *   filter objects (e.g. `['/accounts', { type: 'savings' }]`).
  */
 export type ResourceKey = string | readonly unknown[];
 

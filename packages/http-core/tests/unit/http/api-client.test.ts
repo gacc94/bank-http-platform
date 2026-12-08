@@ -265,6 +265,70 @@ describe('createApiClient', () => {
         expect(onError).toHaveBeenCalledWith(expect.objectContaining({ correlationId: 'corr-req-42' }));
     });
 
+    it('aligns response.correlationId with X-Correlation-Id when overridden by config or request headers', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => 'generated-id',
+            headers: { 'x-correlation-id': 'configured-id' },
+            transport,
+        });
+
+        const resFromConfig = await client.get('/accounts');
+        expect(resFromConfig.correlationId).toBe('configured-id');
+
+        const resFromRequest = await client.get('/accounts', { headers: { 'X-Correlation-Id': 'request-id' } });
+        expect(resFromRequest.correlationId).toBe('request-id');
+    });
+
+    it('aligns response.correlationId when an interceptor overrides X-Correlation-Id', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => 'generated-id',
+            transport,
+            interceptors: [
+                (req, next) =>
+                    next({
+                        ...req,
+                        headers: { ...req.headers, 'X-Correlation-Id': 'interceptor-id' },
+                    }),
+            ],
+        });
+
+        const res = await client.get('/accounts');
+        expect(res.correlationId).toBe('interceptor-id');
+    });
+
+    it('preserves the request correlationId when errorMapper returns an HttpError without one', async () => {
+        const onError = vi.fn<(error: HttpError) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => 'corr-mapped-1',
+            transport: {
+                send: async () => ({
+                    status: 500,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { message: 'Raw server error' },
+                }),
+            },
+            errorMapper: (err) =>
+                new HttpError({
+                    code: err.code,
+                    status: err.status,
+                    message: 'Friendly banking error',
+                }),
+            onError,
+        });
+
+        await expect(client.get('/accounts')).rejects.toMatchObject({
+            message: 'Friendly banking error',
+            correlationId: 'corr-mapped-1',
+        });
+        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ correlationId: 'corr-mapped-1' }));
+    });
+
     it('allows disabling instance-level retries per request via retry: false', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 503,

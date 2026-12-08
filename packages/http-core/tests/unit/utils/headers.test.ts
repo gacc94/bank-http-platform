@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasHeaderCaseInsensitive, mergeHeaders } from '../../../src/utils/headers';
+import { getHeaderCaseInsensitive, hasHeaderCaseInsensitive, mergeHeaders } from '../../../src/utils/headers';
 
 describe('mergeHeaders', () => {
     it('overrides earlier headers case-insensitively without keeping duplicate keys', () => {
@@ -31,5 +31,12 @@ describe('hasHeaderCaseInsensitive', () => {
 
     it('returns false when the header is absent', () => {
         expect(hasHeaderCaseInsensitive({ Accept: 'application/json' }, 'Content-Type')).toBe(false);
+    });
+});
+
+describe('getHeaderCaseInsensitive', () => {
+    it('reads header values regardless of capitalization and returns undefined when absent', () => {
+        expect(getHeaderCaseInsensitive({ 'X-Correlation-Id': 'corr-1' }, 'x-correlation-id')).toBe('corr-1');
+        expect(getHeaderCaseInsensitive({ Accept: 'application/json' }, 'x-correlation-id')).toBeUndefined();
     });
 });

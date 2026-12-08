@@ -23,9 +23,21 @@ export function mergeHeaders(...sources: ReadonlyArray<Record<string, string> | 
 }
 
 /**
+ * Reads a header value regardless of capitalization, returning `undefined` when absent.
+ */
+export function getHeaderCaseInsensitive(headers: Record<string, string>, name: string): string | undefined {
+    const target = name.toLowerCase();
+    for (const [key, value] of Object.entries(headers)) {
+        if (key.toLowerCase() === target) {
+            return value;
+        }
+    }
+    return undefined;
+}
+
+/**
  * Checks whether a header map already contains a header name regardless of casing.
  */
 export function hasHeaderCaseInsensitive(headers: Record<string, string>, name: string): boolean {
-    const target = name.toLowerCase();
-    return Object.keys(headers).some((key) => key.toLowerCase() === target);
+    return getHeaderCaseInsensitive(headers, name) !== undefined;
 }

@@ -34,6 +34,10 @@ const PLATFORM_CLIENT_SYMBOL = Symbol.for('@bank/http-core.platform-client');
  *
  * Never instantiated as a module-level singleton so independent microfrontends
  * or SSR requests never leak data across user sessions.
+ *
+ * Cache lifecycle: resources remain cached until invalidated via `invalidate(prefix)`
+ * (which evicts unobserved entries) or purged via `clear()` (recommended on logout,
+ * session switch, or when leaving workflows with many dynamic detail keys).
  */
 export class PlatformClient {
     readonly [PLATFORM_CLIENT_SYMBOL] = true;
