@@ -1,0 +1,105 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    test-and-pack:
+        name: Test, Validate & Pack
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+
+            - name: Setup pnpm
+              uses: pnpm/action-setup@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: pnpm
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Determine base and head SHAs for Nx affected
+              if: github.event_name == 'pull_request'
+              uses: nrwl/nx-set-shas@v4
+              with:
+                  main-branch-name: main
+
+            - name: Lint
+              run: |
+                  if [ "${{ github.event_name }}" = "pull_request" ]; then
+                    pnpm nx affected -t lint --output-style=static
+                  else
+                    pnpm nx run-many -t lint --output-style=static
+                  fi
+
+            - name: Typecheck
+              run: |
+                  if [ "${{ github.event_name }}" = "pull_request" ]; then
+                    pnpm nx affected -t typecheck --output-style=static
+                  else
+                    pnpm nx run-many -t typecheck --output-style=static
+                  fi
+
+            - name: Run unit and integration tests
+              run: |
+                  if [ "${{ github.event_name }}" = "pull_request" ]; then
+                    pnpm nx affected -t test --output-style=static
+                  else
+                    pnpm nx run-many -t test --output-style=static
+                  fi
+
+            - name: Build packages and apps
+              run: |
+                  if [ "${{ github.event_name }}" = "pull_request" ]; then
+                    pnpm nx affected -t build --output-style=static
+                  else
+                    pnpm nx run-many -t build --output-style=static
+                  fi
+
+            - name: Validate distributable exports (publint & attw)
+              run: |
+                  if [ "${{ github.event_name }}" = "pull_request" ]; then
+                    pnpm nx affected -t test:build --output-style=static
+                  else
+                    pnpm nx run-many -t test:build --output-style=static
+                  fi
+
+            - name: Pack distributable packages (.tgz)
+              run: |
+                  mkdir -p dist-packages
+                  OUT_DIR="$(pwd)/dist-packages"
+                  pnpm nx run-many -t build --projects="packages/*" --output-style=static
+                  for pkg in packages/*/package.json; do
+                    dir="$(dirname "$pkg")"
+                    if node -e "const p = require('./$pkg'); process.exit(p.private ? 1 : 0)"; then
+                      echo "Packing $dir..."
+                      (cd "$dir" && pnpm pack --pack-destination "$OUT_DIR")
+                    fi
+                  done
+                  ls -lh "$OUT_DIR"
+
+            - name: Upload distributable packages
+              uses: actions/upload-artifact@v4
+              with:
+                  name: distributable-packages
+                  path: dist-packages/*.tgz
+                  if-no-files-found: error
+                  retention-days: 30

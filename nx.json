@@ -49,7 +49,8 @@
         "projects": ["packages/*"],
         "projectsRelationship": "fixed",
         "version": {
-            "conventionalCommits": true
+            "conventionalCommits": true,
+            "fallbackCurrentVersionResolver": "disk"
         },
         "changelog": {
             "automaticFromRef": true,

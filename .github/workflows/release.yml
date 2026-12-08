@@ -1,0 +1,108 @@
+name: Release
+
+on:
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: 'Run release in dry-run mode without pushing tags or creating a GitHub Release'
+                type: boolean
+                default: true
+            specifier:
+                description: 'Optional explicit SemVer bump (leave empty to infer from Conventional Commits)'
+                type: choice
+                default: ''
+                options:
+                    - ''
+                    - patch
+                    - minor
+                    - major
+                    - prerelease
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: false
+
+permissions:
+    contents: write
+
+jobs:
+    release:
+        name: Version, Pack & Release
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+                  persist-credentials: true
+
+            - name: Setup pnpm
+              uses: pnpm/action-setup@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: pnpm
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Verify tests, types, build, and package exports
+              run: pnpm nx run-many -t lint typecheck test build test:build --output-style=static
+
+            - name: Configure Git identity
+              run: |
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            - name: Run Nx Release (version & changelog)
+              env:
+                  DRY_RUN: ${{ inputs.dry_run }}
+                  SPECIFIER: ${{ inputs.specifier }}
+                  LEFTHOOK: '0'
+              run: |
+                  ARGS="--skip-publish"
+                  if [ -n "$SPECIFIER" ]; then
+                    ARGS="$ARGS --specifier=$SPECIFIER"
+                  fi
+                  if [ "$DRY_RUN" = "true" ]; then
+                    pnpm nx release $ARGS --dry-run
+                  else
+                    pnpm nx release $ARGS --yes
+                  fi
+
+            - name: Rebuild and pack release tarballs (.tgz)
+              run: |
+                  mkdir -p dist-packages
+                  OUT_DIR="$(pwd)/dist-packages"
+                  pnpm nx run-many -t build --projects="packages/*" --output-style=static
+                  for pkg in packages/*/package.json; do
+                    dir="$(dirname "$pkg")"
+                    if node -e "const p = require('./$pkg'); process.exit(p.private ? 1 : 0)"; then
+                      echo "Packing $dir..."
+                      (cd "$dir" && pnpm pack --pack-destination "$OUT_DIR")
+                    fi
+                  done
+                  ls -lh "$OUT_DIR"
+
+            - name: Upload release tarballs
+              uses: actions/upload-artifact@v4
+              with:
+                  name: release-packages
+                  path: dist-packages/*.tgz
+                  if-no-files-found: error
+                  retention-days: 90
+
+            - name: Push release commit, tags, and create GitHub Release
+              if: inputs.dry_run == false
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  git push origin HEAD --follow-tags
+                  LATEST_TAG="$(git describe --tags --abbrev=0)"
+                  if gh release view "$LATEST_TAG" >/dev/null 2>&1; then
+                    gh release upload "$LATEST_TAG" dist-packages/*.tgz --clobber
+                  else
+                    gh release create "$LATEST_TAG" dist-packages/*.tgz --generate-notes --title "$LATEST_TAG"
+                  fi
