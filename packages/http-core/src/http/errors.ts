@@ -1,0 +1,110 @@
+import type { RawResponse } from './types.js';
+
+/**
+ * Uniform error taxonomy exposed to every consumer regardless of framework or
+ * backend failure mode. Consumers never have to inspect raw `TypeError`,
+ * `DOMException`, or malformed JSON errors from `fetch`.
+ */
+export type HttpErrorCode =
+    | 'NETWORK_ERROR'
+    | 'TIMEOUT_ERROR'
+    | 'ABORTED_ERROR'
+    | 'HTTP_CLIENT_ERROR'
+    | 'HTTP_SERVER_ERROR'
+    | 'PARSE_ERROR';
+
+export interface HttpErrorOptions {
+    code: HttpErrorCode;
+    message: string;
+    status?: number;
+    details?: unknown;
+    correlationId?: string;
+    retryable?: boolean;
+    cause?: unknown;
+}
+
+// Branded with `Symbol.for` so `isHttpError()` stays reliable across ESM/CJS
+// boundaries or multiple module evaluations where `instanceof` alone can fail.
+const HTTP_ERROR_SYMBOL = Symbol.for('@bank/http-core.http-error');
+
+export class HttpError extends Error {
+    readonly [HTTP_ERROR_SYMBOL] = true;
+    readonly code: HttpErrorCode;
+    readonly status?: number;
+    readonly details?: unknown;
+    readonly correlationId?: string;
+    readonly retryable: boolean;
+
+    constructor(options: HttpErrorOptions) {
+        super(options.message, { cause: options.cause });
+        this.name = 'HttpError';
+        this.code = options.code;
+        this.status = options.status;
+        this.details = options.details;
+        this.correlationId = options.correlationId;
+        this.retryable = options.retryable ?? false;
+    }
+}
+
+export function isHttpError(error: unknown): error is HttpError {
+    return (
+        error instanceof HttpError ||
+        (typeof error === 'object' &&
+            error !== null &&
+            HTTP_ERROR_SYMBOL in error &&
+            (error as Record<symbol, unknown>)[HTTP_ERROR_SYMBOL] === true)
+    );
+}
+
+/**
+ * Extracts a human-readable error message from common REST error envelopes
+ * (including RFC 7807 Problem Details `detail`/`title` and `{ message }`).
+ */
+export function extractErrorMessage(payload: unknown, status: number): string {
+    if (typeof payload === 'string' && payload.trim().length > 0) {
+        return payload.trim();
+    }
+
+    if (typeof payload === 'object' && payload !== null) {
+        const record = payload as Record<string, unknown>;
+        for (const field of ['message', 'detail', 'error', 'title']) {
+            const value = record[field];
+            if (typeof value === 'string' && value.trim().length > 0) {
+                return value.trim();
+            }
+        }
+    }
+
+    return `HTTP request failed with status ${status}`;
+}
+
+export function createHttpStatusError(raw: RawResponse, correlationId: string): HttpError {
+    const isServerError = raw.status >= 500;
+    const isRetryable =
+        raw.status === 429 || raw.status === 502 || raw.status === 503 || raw.status === 504;
+
+    return new HttpError({
+        code: isServerError ? 'HTTP_SERVER_ERROR' : 'HTTP_CLIENT_ERROR',
+        status: raw.status,
+        message: extractErrorMessage(raw.data, raw.status),
+        details: raw.data,
+        correlationId,
+        retryable: isRetryable,
+    });
+}
+
+export function normalizeUnknownError(error: unknown, correlationId?: string): HttpError {
+    if (isHttpError(error)) {
+        return error;
+    }
+
+    const message =
+        error instanceof Error && error.message ? error.message : 'Unexpected HTTP error';
+    return new HttpError({
+        code: 'NETWORK_ERROR',
+        message,
+        correlationId,
+        retryable: false,
+        cause: error,
+    });
+}

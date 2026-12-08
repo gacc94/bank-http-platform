@@ -1,0 +1,151 @@
+import { HttpError, isHttpError } from './errors.js';
+import type { HttpTransport, NormalizedRequest, RawResponse } from './types.js';
+
+/**
+ * Default `HttpTransport` implementation backed by the standard Web `fetch` API
+ * and `AbortController` (zero runtime dependencies, works across browsers,
+ * Web Workers, and Node 18+ SSR).
+ *
+ * Uses a dedicated internal `AbortController` linked to both the per-request
+ * timeout timer and any caller-supplied `AbortSignal`. Separating those two
+ * triggers guarantees `TIMEOUT_ERROR` (retryable) is never confused with
+ * `ABORTED_ERROR` (intentional cancellation on route change or unmount).
+ */
+export class FetchTransport implements HttpTransport {
+    private readonly fetchImpl: typeof fetch;
+
+    constructor(fetchImpl: typeof fetch = globalThis.fetch) {
+        this.fetchImpl = fetchImpl;
+    }
+
+    async send(request: NormalizedRequest): Promise<RawResponse> {
+        const controller = new AbortController();
+        let timedOut = false;
+
+        const onExternalAbort = () => {
+            controller.abort(request.signal?.reason);
+        };
+
+        if (request.signal) {
+            if (request.signal.aborted) {
+                throw new HttpError({
+                    code: 'ABORTED_ERROR',
+                    message: 'Request was aborted before dispatch',
+                    correlationId: request.correlationId,
+                    retryable: false,
+                    cause: request.signal.reason,
+                });
+            }
+            request.signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+
+        const timeoutHandle = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, request.timeoutMs);
+
+        try {
+            const hasBody = request.body !== undefined && request.method !== 'GET';
+            const headers: Record<string, string> = { ...request.headers };
+
+            let serializedBody: BodyInit | undefined;
+            if (hasBody) {
+                if (typeof request.body === 'string' || request.body instanceof FormData) {
+                    serializedBody = request.body;
+                } else {
+                    if (!hasHeaderCaseInsensitive(headers, 'content-type')) {
+                        headers['Content-Type'] = 'application/json';
+                    }
+                    serializedBody = JSON.stringify(request.body);
+                }
+            }
+
+            const response = await this.fetchImpl(request.url, {
+                method: request.method,
+                headers,
+                body: serializedBody,
+                signal: controller.signal,
+            });
+
+            const data = await parseResponseBody(response, request.correlationId);
+
+            return {
+                status: response.status,
+                ok: response.ok,
+                headers: response.headers,
+                data,
+            };
+        } catch (error) {
+            if (isHttpError(error)) {
+                throw error;
+            }
+
+            if (timedOut) {
+                throw new HttpError({
+                    code: 'TIMEOUT_ERROR',
+                    message: `Request timed out after ${request.timeoutMs}ms`,
+                    correlationId: request.correlationId,
+                    retryable: true,
+                    cause: error,
+                });
+            }
+
+            if (controller.signal.aborted) {
+                throw new HttpError({
+                    code: 'ABORTED_ERROR',
+                    message: 'Request was aborted',
+                    correlationId: request.correlationId,
+                    retryable: false,
+                    cause: error,
+                });
+            }
+
+            throw new HttpError({
+                code: 'NETWORK_ERROR',
+                message: 'Network error while communicating with service',
+                correlationId: request.correlationId,
+                retryable: true,
+                cause: error,
+            });
+        } finally {
+            clearTimeout(timeoutHandle);
+            request.signal?.removeEventListener('abort', onExternalAbort);
+        }
+    }
+}
+
+function hasHeaderCaseInsensitive(headers: Record<string, string>, name: string): boolean {
+    const target = name.toLowerCase();
+    return Object.keys(headers).some((key) => key.toLowerCase() === target);
+}
+
+async function parseResponseBody(response: Response, correlationId: string): Promise<unknown> {
+    if (response.status === 204 || response.status === 205) {
+        return null;
+    }
+
+    const text = await response.text();
+    if (text.length === 0) {
+        return null;
+    }
+
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+    const expectsJson = contentType.includes('application/json') || contentType.includes('+json');
+
+    if (expectsJson) {
+        try {
+            return JSON.parse(text) as unknown;
+        } catch (cause) {
+            throw new HttpError({
+                code: 'PARSE_ERROR',
+                status: response.status,
+                message: 'Failed to parse JSON response body',
+                correlationId,
+                retryable: false,
+                cause,
+            });
+        }
+    }
+
+    return text;
+}

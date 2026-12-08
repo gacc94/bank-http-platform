@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+    createApiClient,
+    createPlatformClient,
+    isPlatformClient,
+    type HttpTransport,
+} from '../../../src/index.js';
+
+const dummyTransport: HttpTransport = {
+    send: async () => ({
+        status: 200,
+        ok: true,
+        headers: new Headers(),
+        data: [],
+    }),
+};
+
+describe('createPlatformClient & isPlatformClient', () => {
+    it('creates a PlatformClient from config or an existing ApiClient', () => {
+        const fromConfig = createPlatformClient({ transport: dummyTransport });
+        const api = createApiClient({ transport: dummyTransport });
+        const fromApi = createPlatformClient(api);
+
+        expect(isPlatformClient(fromConfig)).toBe(true);
+        expect(isPlatformClient(fromApi)).toBe(true);
+        expect(fromApi.http).toBe(api);
+    });
+
+    it('recognizes symbol-branded PlatformClient across module realms and rejects plain objects', () => {
+        const crossRealm = { [Symbol.for('@bank/http-core.platform-client')]: true };
+
+        expect(isPlatformClient(crossRealm)).toBe(true);
+        expect(isPlatformClient({ baseUrl: 'http://localhost' })).toBe(false);
+        expect(isPlatformClient(null)).toBe(false);
+    });
+});
+
+describe('PlatformClient resource cache & invalidation', () => {
+    it('returns the same Resource instance for equivalent normalized keys', () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+
+        const first = client.resource(['/movements', { page: 1, type: 'DEBIT' }], async () => []);
+        const second = client.resource(['movements/', { type: 'DEBIT', page: 1 }], async () => []);
+
+        expect(second).toBe(first);
+    });
+
+    it('refetches observed resources matching the invalidated prefix', async () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+        let listCalls = 0;
+        let detailCalls = 0;
+
+        const list = client.resource('/movements', async () => {
+            listCalls += 1;
+            return listCalls;
+        });
+        const detail = client.resource('/movements/42', async () => {
+            detailCalls += 1;
+            return detailCalls;
+        });
+
+        const unsubList = list.subscribe(() => {});
+        const unsubDetail = detail.subscribe(() => {});
+
+        await Promise.all([list.fetch(), detail.fetch()]);
+        await client.invalidate('/movements');
+
+        expect(listCalls).toBe(2);
+        expect(detailCalls).toBe(2);
+
+        unsubList();
+        unsubDetail();
+    });
+
+    it('evicts inactive cached resources on invalidate() without refetching them', async () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+        const fetcher = vi.fn<() => Promise<string>>().mockResolvedValue('cached');
+
+        const inactive = client.resource('/movements/99', fetcher);
+        await inactive.fetch();
+        expect(fetcher).toHaveBeenCalledTimes(1);
+
+        await client.invalidate('/movements');
+
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const nextInstance = client.resource('/movements/99', fetcher);
+        expect(nextInstance).not.toBe(inactive);
+    });
+
+    it('invalidates configured prefixes automatically after a mutation succeeds', async () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+        let count = 0;
+
+        const list = client.resource('/movements', async () => {
+            count += 1;
+            return count;
+        });
+        const unsub = list.subscribe(() => {});
+        await list.fetch();
+
+        const createMovement = client.mutation(async () => 'created', {
+            invalidates: ['/movements'],
+        });
+        await createMovement.mutateAsync(undefined);
+
+        expect(count).toBe(2);
+        expect(list.getSnapshot().data).toBe(2);
+        unsub();
+    });
+
+    it('cancels active resources and purges the entire cache on clear() (logout hygiene)', async () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+        const accounts = client.resource('/accounts', async () => ['acc-1']);
+        await accounts.fetch();
+
+        client.clear();
+
+        expect(accounts.getSnapshot().status).toBe('idle');
+        expect(accounts.getSnapshot().data).toBeUndefined();
+        expect(client.resource('/accounts', async () => ['acc-2'])).not.toBe(accounts);
+    });
+});

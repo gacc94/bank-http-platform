@@ -1,0 +1,93 @@
+import { normalizeRoutePath } from '../http/api-client.js';
+
+/**
+ * Accepts either a plain REST path (e.g. `'/movements'`) for zero-boilerplate
+ * usage or a structured tuple (e.g. `['/movements', { page: 1 }]`) when
+ * parameterizing resources with filter objects.
+ */
+export type ResourceKey = string | readonly unknown[];
+
+export type NormalizedResourceKey = readonly unknown[];
+
+export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
+    if (typeof key === 'string') {
+        return [normalizeRoutePath(key)];
+    }
+
+    if (key.length > 0 && typeof key[0] === 'string') {
+        return [normalizeRoutePath(key[0]), ...key.slice(1)];
+    }
+
+    return [...key];
+}
+
+/**
+ * Deterministic key serializer that recursively sorts plain object keys.
+ * Ensures `['/movements', { a: 1, b: 2 }]` and `['/movements', { b: 2, a: 1 }]`
+ * resolve to the exact same cache entry instead of missing on key order.
+ */
+export function hashResourceKey(key: ResourceKey): string {
+    return stableStringify(normalizeResourceKey(key));
+}
+
+/**
+ * Matches a cached resource key against an invalidation prefix.
+ * Supports both tuple prefixes (`['/movements']` matches `['/movements', { page: 1 }]`)
+ * and REST path hierarchy prefixes (`'/movements'` matches `'/movements/42'`).
+ */
+export function matchesResourcePrefix(
+    candidate: NormalizedResourceKey,
+    prefix: NormalizedResourceKey,
+): boolean {
+    if (prefix.length === 0 || candidate.length < prefix.length) {
+        return false;
+    }
+
+    for (let index = 0; index < prefix.length; index += 1) {
+        const prefixSegment = prefix[index];
+        const candidateSegment = candidate[index];
+
+        if (
+            index === 0 &&
+            prefix.length === 1 &&
+            typeof prefixSegment === 'string' &&
+            typeof candidateSegment === 'string'
+        ) {
+            if (
+                candidateSegment === prefixSegment ||
+                candidateSegment.startsWith(`${prefixSegment}/`)
+            ) {
+                return true;
+            }
+            return false;
+        }
+
+        if (stableStringify(candidateSegment) !== stableStringify(prefixSegment)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function stableStringify(value: unknown): string {
+    if (value === null || typeof value !== 'object') {
+        return JSON.stringify(value);
+    }
+
+    if (Array.isArray(value)) {
+        return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+    }
+
+    if (value instanceof Date) {
+        return JSON.stringify(value.toISOString());
+    }
+
+    const record = value as Record<string, unknown>;
+    const sortedKeys = Object.keys(record).toSorted();
+    const entries = sortedKeys
+        .filter((key) => record[key] !== undefined)
+        .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`);
+
+    return `{${entries.join(',')}}`;
+}

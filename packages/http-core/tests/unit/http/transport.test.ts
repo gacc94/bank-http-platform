@@ -1,0 +1,189 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { FetchTransport, type NormalizedRequest } from '../../../src/index.js';
+
+const createRequest = (overrides: Partial<NormalizedRequest> = {}): NormalizedRequest => ({
+    method: 'GET',
+    url: 'http://bank.local/api/accounts',
+    headers: { Accept: 'application/json' },
+    timeoutMs: 1_000,
+    correlationId: 'corr-1',
+    ...overrides,
+});
+
+describe('FetchTransport', () => {
+    it('serializes JSON object bodies and sets Content-Type automatically', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+            new Response(JSON.stringify({ id: 'mov-1' }), {
+                status: 201,
+                headers: { 'content-type': 'application/json' },
+            }),
+        );
+        const transport = new FetchTransport(fetchMock);
+
+        const raw = await transport.send(createRequest({ method: 'POST', body: { amount: 250 } }));
+
+        expect(raw.status).toBe(201);
+        expect(raw.data).toEqual({ id: 'mov-1' });
+        expect(fetchMock).toHaveBeenCalledWith(
+            'http://bank.local/api/accounts',
+            expect.objectContaining({
+                method: 'POST',
+                body: '{"amount":250}',
+                headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+            }),
+        );
+    });
+
+    it('preserves caller-provided Content-Type header case-insensitively', async () => {
+        const fetchMock = vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(new Response(null, { status: 204 }));
+        const transport = new FetchTransport(fetchMock);
+
+        await transport.send(
+            createRequest({
+                method: 'POST',
+                headers: { 'content-type': 'application/merge-patch+json' },
+                body: { alias: 'Cuenta' },
+            }),
+        );
+
+        const init = fetchMock.mock.calls[0]?.[1];
+        expect(init?.headers).toEqual({ 'content-type': 'application/merge-patch+json' });
+    });
+
+    it('passes FormData bodies directly without JSON serialization', async () => {
+        const fetchMock = vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(new Response(null, { status: 204 }));
+        const transport = new FetchTransport(fetchMock);
+        const formData = new FormData();
+        formData.append('receipt', 'file-content');
+
+        await transport.send(createRequest({ method: 'POST', body: formData }));
+
+        const init = fetchMock.mock.calls[0]?.[1];
+        expect(init?.body).toBe(formData);
+    });
+
+    it('returns null data for 204 No Content and empty response bodies', async () => {
+        const fetchMock = vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(new Response(null, { status: 204 }));
+        const transport = new FetchTransport(fetchMock);
+
+        const raw = await transport.send(createRequest({ method: 'DELETE' }));
+
+        expect(raw.status).toBe(204);
+        expect(raw.data).toBeNull();
+    });
+
+    it('returns plain text as string when response Content-Type is not JSON', async () => {
+        const fetchMock = vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(
+                new Response('OK', { status: 200, headers: { 'content-type': 'text/plain' } }),
+            );
+        const transport = new FetchTransport(fetchMock);
+
+        const raw = await transport.send(createRequest());
+
+        expect(raw.data).toBe('OK');
+    });
+
+    it('parses application/problem+json RFC 7807 error payloads as JSON', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+            new Response(JSON.stringify({ detail: 'Account frozen' }), {
+                status: 422,
+                headers: { 'content-type': 'application/problem+json' },
+            }),
+        );
+        const transport = new FetchTransport(fetchMock);
+
+        const raw = await transport.send(createRequest());
+
+        expect(raw.ok).toBe(false);
+        expect(raw.data).toEqual({ detail: 'Account frozen' });
+    });
+
+    it('throws PARSE_ERROR when a JSON response body is malformed', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+            new Response('{invalid', {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+            }),
+        );
+        const transport = new FetchTransport(fetchMock);
+
+        await expect(transport.send(createRequest())).rejects.toMatchObject({
+            code: 'PARSE_ERROR',
+            status: 200,
+            retryable: false,
+        });
+    });
+
+    it('throws ABORTED_ERROR before dispatching fetch when signal is already aborted', async () => {
+        const fetchMock = vi.fn<typeof fetch>();
+        const transport = new FetchTransport(fetchMock);
+        const controller = new AbortController();
+        controller.abort();
+
+        await expect(
+            transport.send(createRequest({ signal: controller.signal })),
+        ).rejects.toMatchObject({
+            code: 'ABORTED_ERROR',
+            retryable: false,
+        });
+
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('throws ABORTED_ERROR when external signal aborts an in-flight request', async () => {
+        const controller = new AbortController();
+        const fetchMock = vi.fn<typeof fetch>(
+            (_url, init) =>
+                new Promise<Response>((_, reject) => {
+                    init?.signal?.addEventListener('abort', () => {
+                        reject(new DOMException('Aborted', 'AbortError'));
+                    });
+                }),
+        );
+        const transport = new FetchTransport(fetchMock);
+
+        const promise = transport.send(createRequest({ signal: controller.signal }));
+        controller.abort();
+
+        await expect(promise).rejects.toMatchObject({
+            code: 'ABORTED_ERROR',
+            retryable: false,
+        });
+    });
+
+    it('throws retryable TIMEOUT_ERROR when timeoutMs elapses before response', async () => {
+        const fetchMock = vi.fn<typeof fetch>(
+            (_url, init) =>
+                new Promise<Response>((_, reject) => {
+                    init?.signal?.addEventListener('abort', () => {
+                        reject(new DOMException('Timed out', 'AbortError'));
+                    });
+                }),
+        );
+        const transport = new FetchTransport(fetchMock);
+
+        await expect(transport.send(createRequest({ timeoutMs: 15 }))).rejects.toMatchObject({
+            code: 'TIMEOUT_ERROR',
+            retryable: true,
+        });
+    });
+
+    it('throws retryable NETWORK_ERROR when fetch rejects with a network failure', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'));
+        const transport = new FetchTransport(fetchMock);
+
+        await expect(transport.send(createRequest())).rejects.toMatchObject({
+            code: 'NETWORK_ERROR',
+            retryable: true,
+        });
+    });
+});

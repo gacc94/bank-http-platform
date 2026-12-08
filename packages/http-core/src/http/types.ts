@@ -1,0 +1,144 @@
+import type { HttpError } from './errors.js';
+import type { InterceptorManager } from './interceptors.js';
+import type { LoadingManager } from './loading-manager.js';
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+export type QueryParamValue = string | number | boolean | null | undefined;
+
+export type QueryParams = Record<string, QueryParamValue>;
+
+export interface RetryConfig {
+    /**
+     * Maximum number of retry attempts after the initial failure.
+     * For example, `maxAttempts: 2` performs at most 3 total attempts.
+     */
+    maxAttempts: number;
+    /** Base delay in milliseconds before exponential backoff (`baseDelayMs * 2^attempt`). */
+    baseDelayMs?: number;
+    /** Upper cap in milliseconds for any single backoff delay. */
+    maxDelayMs?: number;
+    /**
+     * Explicit opt-in to retry non-idempotent methods such as `POST`.
+     * Disabled by default to prevent duplicate banking operations (e.g. double
+     * movement registration) when a request times out after reaching the server.
+     */
+    retryOnNonIdempotent?: boolean;
+    /** Custom predicate overriding the default transient-error retry check. */
+    shouldRetry?: (error: HttpError, attempt: number) => boolean;
+}
+
+export interface NormalizedRequest {
+    readonly method: HttpMethod;
+    readonly url: string;
+    readonly headers: Record<string, string>;
+    readonly body?: unknown;
+    readonly timeoutMs: number;
+    readonly signal?: AbortSignal;
+    readonly correlationId: string;
+}
+
+export interface RawResponse {
+    readonly status: number;
+    readonly ok: boolean;
+    readonly headers: Headers;
+    readonly data: unknown;
+}
+
+export interface HttpResponse<TData> {
+    readonly data: TData;
+    readonly status: number;
+    readonly headers: Headers;
+    readonly durationMs: number;
+    readonly correlationId: string;
+}
+
+/**
+ * Infrastructure port abstracting the underlying HTTP engine (Ports & Adapters).
+ * Decouples `ApiClient` from `fetch` so unit tests can inject a deterministic
+ * `MockTransport` and teams with legacy needs (e.g. upload progress via XHR)
+ * can plug a custom adapter without modifying core logic.
+ */
+export interface HttpTransport {
+    send(request: NormalizedRequest): Promise<RawResponse>;
+}
+
+export type NextFn = (request: NormalizedRequest) => Promise<HttpResponse<unknown>>;
+
+/**
+ * Onion-style middleware interceptor matching modern Angular `HttpInterceptorFn`
+ * and Fetch middleware conventions. A single function can mutate outgoing
+ * headers before `next(req)`, inspect/measure responses after `await next(req)`,
+ * or recover from errors (such as refreshing an expired token on 401).
+ */
+export type HttpInterceptor = (
+    request: NormalizedRequest,
+    next: NextFn,
+) => Promise<HttpResponse<unknown>>;
+
+export interface RequestOptions<TBody = unknown> {
+    headers?: Record<string, string>;
+    params?: QueryParams;
+    body?: TBody;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    /** Set to `false` to explicitly disable instance-level retries for this call. */
+    retry?: RetryConfig | false;
+    /**
+     * Optional key used by `LoadingManager` to track granular loading state.
+     * Defaults to the normalized request path (e.g. `/accounts`) so consumers do
+     * not have to invent manual keys for common scenarios.
+     */
+    loadingKey?: string;
+    /** Set to `false` for silent background requests (e.g. telemetry/polling). */
+    trackLoading?: boolean;
+}
+
+export interface HttpClientConfig {
+    /** Base URL prepended to relative paths (e.g. `http://localhost:3001/api`). */
+    baseUrl?: string;
+    /** Default headers applied to every request (overridable per call). */
+    headers?: Record<string, string>;
+    /** Default timeout in milliseconds per transport attempt (defaults to `10_000`). */
+    timeoutMs?: number;
+    /** Default retry policy for transient errors on idempotent methods. */
+    retry?: RetryConfig;
+    /** Custom transport adapter (defaults to `FetchTransport`). */
+    transport?: HttpTransport;
+    /** Initial middleware interceptors executed in registration order. */
+    interceptors?: readonly HttpInterceptor[];
+    /**
+     * Hook to translate normalized `HttpError` instances into domain-specific
+     * banking error messages or structures before they reach consumers.
+     */
+    errorMapper?: (error: HttpError) => HttpError;
+    /** Global side-effect observer for centralized logging, telemetry, or 401 redirects. */
+    onError?: (error: HttpError) => void;
+    /** Optional factory for request correlation IDs (defaults to `crypto.randomUUID`). */
+    correlationIdFactory?: () => string;
+}
+
+export interface ApiClient {
+    request<TData, TBody = unknown>(
+        method: HttpMethod,
+        path: string,
+        options?: RequestOptions<TBody>,
+    ): Promise<HttpResponse<TData>>;
+    get<TData>(path: string, options?: Omit<RequestOptions, 'body'>): Promise<HttpResponse<TData>>;
+    post<TData, TBody = unknown>(
+        path: string,
+        body?: TBody,
+        options?: Omit<RequestOptions<TBody>, 'body'>,
+    ): Promise<HttpResponse<TData>>;
+    put<TData, TBody = unknown>(
+        path: string,
+        body?: TBody,
+        options?: Omit<RequestOptions<TBody>, 'body'>,
+    ): Promise<HttpResponse<TData>>;
+    delete<TData>(
+        path: string,
+        options?: Omit<RequestOptions, 'body'>,
+    ): Promise<HttpResponse<TData>>;
+    readonly loading: LoadingManager;
+    readonly interceptors: InterceptorManager;
+}
