@@ -5,7 +5,10 @@
         "default": ["{projectRoot}/**/*", "sharedGlobals"],
         "production": [
             "default",
+            "!{projectRoot}/tests/**/*",
             "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
+            "!{projectRoot}/oxlint.config.ts",
+            "!{projectRoot}/vitest.config.ts",
             "!{projectRoot}/tsconfig.spec.json"
         ],
         "sharedGlobals": [

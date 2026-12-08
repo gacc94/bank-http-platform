@@ -46,7 +46,9 @@ try {
 
 ```bash
 pnpm --filter @bank/http-core build
+pnpm --filter @bank/http-core lint
 pnpm --filter @bank/http-core typecheck
 pnpm --filter @bank/http-core test
+pnpm --filter @bank/http-core test:coverage
 pnpm --filter @bank/http-core test:build
 ```
