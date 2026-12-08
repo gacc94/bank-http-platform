@@ -34,6 +34,7 @@ export {
     type HttpResponse as HttpPlatformResponse,
     type HttpTransport,
     type LoadingSnapshot,
+    type MutationCallbackPhase as HttpMutationCallbackPhase,
     type MutationState as HttpMutationState,
     type MutationStatus as HttpMutationStatus,
     type NormalizedRequest,

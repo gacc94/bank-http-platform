@@ -6,6 +6,7 @@ import {
     injectMutation,
     injectResource,
     provideHttpPlatform,
+    type HttpMutationCallbackPhase,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
@@ -92,6 +93,45 @@ describe('injectMutation', () => {
         createMovement.reset();
         expect(createMovement.status()).toBe('idle');
         expect(createMovement.error()).toBeUndefined();
+    });
+
+    it('forwards onCallbackError so post-success callback failures remain observable without reverting success', async () => {
+        const callbackFailure = new Error('toast failed');
+        const onCallbackError = vi.fn<(error: unknown, phase: HttpMutationCallbackPhase, vars: number) => void>();
+
+        TestBed.configureTestingModule({
+            providers: [
+                provideHttpPlatform({
+                    baseUrl: 'http://bank.local/api',
+                    transport: {
+                        send: async () => ({
+                            status: 201,
+                            ok: true,
+                            headers: new Headers(),
+                            data: { id: 'mov-7' },
+                        }),
+                    },
+                }),
+            ],
+        });
+
+        const createMovement = TestBed.runInInjectionContext(() =>
+            injectMutation<number, { id: string }>(
+                async (http, amount) => (await http.post<{ id: string }>('/movements', { amount })).data,
+                {
+                    onSuccess: () => {
+                        throw callbackFailure;
+                    },
+                    onCallbackError,
+                },
+            ),
+        );
+
+        const data = await createMovement.mutateAsync(100);
+
+        expect(data).toEqual({ id: 'mov-7' });
+        expect(createMovement.isSuccess()).toBe(true);
+        expect(onCallbackError).toHaveBeenCalledWith(callbackFailure, 'onSuccess', 100);
     });
 
     it('cleans up subscription on injector destroy so stale completions do not update destroyed state', async () => {

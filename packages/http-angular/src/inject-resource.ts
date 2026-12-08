@@ -8,16 +8,17 @@ import {
     untracked,
     type Signal,
 } from '@angular/core';
-import type { ApiClient, HttpError, Resource, ResourceKey, ResourceState, ResourceStatus } from '@bank/http-core';
+import {
+    IDLE_RESOURCE_STATE,
+    type HttpError,
+    type PlatformResourceFetcher,
+    type Resource,
+    type ResourceKey,
+    type ResourceState,
+    type ResourceStatus,
+} from '@bank/http-core';
 
 import { injectPlatformClient } from './tokens';
-
-const IDLE_RESOURCE_STATE: ResourceState<never> = Object.freeze({
-    status: 'idle',
-    data: undefined,
-    error: undefined,
-    isFetching: false,
-});
 
 /**
  * Reactive Angular Signals handle returned by `injectResource()`.
@@ -44,11 +45,7 @@ export interface InjectResourceOptions {
     injector?: Injector;
 }
 
-export type ResourceFetcherFn<TData, TKey extends ResourceKey = ResourceKey> = (
-    http: ApiClient,
-    signal: AbortSignal,
-    key: TKey,
-) => Promise<TData>;
+export type ResourceFetcherFn<TData, TKey extends ResourceKey = ResourceKey> = PlatformResourceFetcher<TData, TKey>;
 
 /**
  * Shorthand `GET` resource: derives the cache key directly from the URL (static
@@ -117,21 +114,9 @@ export function injectResource<TData, TKey extends ResourceKey = ResourceKey>(
                     return;
                 }
 
-                let boundFetcher: (http: ApiClient, abortSignal: AbortSignal) => Promise<TData>;
-                if (customFetcher) {
-                    const keySnapshot = resolvedKey;
-                    boundFetcher = (http, abortSignal) => customFetcher(http, abortSignal, keySnapshot);
-                } else if (typeof resolvedKey === 'string') {
-                    const url = resolvedKey;
-                    boundFetcher = async (http, abortSignal) => {
-                        const response = await http.get<TData>(url, { signal: abortSignal });
-                        return response.data;
-                    };
-                } else {
-                    throw new TypeError('injectResource() requires a fetcher function when using a tuple ResourceKey.');
-                }
-
-                const resource = client.resource<TData>(resolvedKey, boundFetcher);
+                const resource = customFetcher
+                    ? client.resource<TData, TKey>(resolvedKey, customFetcher)
+                    : client.resource<TData>(resolvedKey as string);
                 activeResource = resource;
                 stateSignal.set(resource.getSnapshot());
 

@@ -1,11 +1,19 @@
 import { runInInjectionContext, type EnvironmentInjector } from '@angular/core';
-import type { HttpClientConfig, HttpError, HttpInterceptor, RetryConfig } from '@bank/http-core';
+import {
+    composeErrorHandlers,
+    composeErrorMappers,
+    type HttpClientConfig,
+    type HttpErrorHandler,
+    type HttpErrorMapper,
+    type HttpInterceptor,
+    type RetryConfig,
+} from '@bank/http-core';
 
 export type HttpPlatformFeature =
     | { readonly kind: 'interceptors'; readonly interceptors: readonly HttpInterceptor[] }
     | { readonly kind: 'retry'; readonly retry: RetryConfig }
-    | { readonly kind: 'errorMapper'; readonly mapper: (error: HttpError) => HttpError }
-    | { readonly kind: 'errorHandler'; readonly handler: (error: HttpError) => void | Promise<void> };
+    | { readonly kind: 'errorMapper'; readonly mapper: HttpErrorMapper }
+    | { readonly kind: 'errorHandler'; readonly handler: HttpErrorHandler };
 
 /**
  * Registers functional HTTP interceptors executed in registration order.
@@ -26,7 +34,7 @@ export function withHttpRetry(retry: RetryConfig): HttpPlatformFeature {
  * before they reach callers (executed inside Angular's `EnvironmentInjector` so
  * synchronous `inject(...)` works). Multiple mappers compose in registration order.
  */
-export function withHttpErrorMapper(mapper: (error: HttpError) => HttpError): HttpPlatformFeature {
+export function withHttpErrorMapper(mapper: HttpErrorMapper): HttpPlatformFeature {
     return { kind: 'errorMapper', mapper };
 }
 
@@ -36,7 +44,7 @@ export function withHttpErrorMapper(mapper: (error: HttpError) => HttpError): Ht
  * `EnvironmentInjector` so synchronous `inject(...)` calls before any `await` work
  * safely; multiple handlers run sequentially with isolated error boundaries.
  */
-export function withHttpErrorHandler(handler: (error: HttpError) => void | Promise<void>): HttpPlatformFeature {
+export function withHttpErrorHandler(handler: HttpErrorHandler): HttpPlatformFeature {
     return { kind: 'errorHandler', handler };
 }
 
@@ -56,8 +64,8 @@ export function applyFeaturesToConfig(
     const interceptors: HttpInterceptor[] = (baseConfig.interceptors ?? []).map((fn) =>
         bindInterceptorToInjector(fn, envInjector),
     );
-    const mappers: Array<(error: HttpError) => HttpError> = [];
-    const handlers: Array<(error: HttpError) => void | Promise<void>> = [];
+    const mappers: HttpErrorMapper[] = [];
+    const handlers: HttpErrorHandler[] = [];
 
     if (baseConfig.errorMapper) {
         const baseMapper = baseConfig.errorMapper;
@@ -93,36 +101,11 @@ export function applyFeaturesToConfig(
         }
     }
 
-    const composedErrorMapper =
-        mappers.length > 0
-            ? (initialError: HttpError): HttpError => {
-                  let current = initialError;
-                  for (const mapper of mappers) {
-                      current = mapper(current);
-                  }
-                  return current;
-              }
-            : undefined;
-
-    const composedOnError =
-        handlers.length > 0
-            ? async (error: HttpError): Promise<void> => {
-                  for (const handler of handlers) {
-                      try {
-                          await handler(error);
-                      } catch {
-                          // Isolate individual error handlers so one broken observer
-                          // cannot prevent sibling handlers from running.
-                      }
-                  }
-              }
-            : undefined;
-
     return {
         ...baseConfig,
         retry,
         interceptors,
-        errorMapper: composedErrorMapper,
-        onError: composedOnError,
+        errorMapper: composeErrorMappers(mappers),
+        onError: composeErrorHandlers(handlers),
     };
 }

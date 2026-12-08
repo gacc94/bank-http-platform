@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import * as api from '../../src/index';
 import type {
+    HttpMutationCallbackPhase,
     HttpMutationRef,
     HttpMutationState,
     HttpMutationStatus,
@@ -40,6 +41,7 @@ describe('@bank/http-angular public API surface', () => {
     it('preserves collision-free public TypeScript contract exports', () => {
         expectTypeOf<HttpResourceStatus>().toEqualTypeOf<'idle' | 'loading' | 'success' | 'error'>();
         expectTypeOf<HttpMutationStatus>().toEqualTypeOf<'idle' | 'loading' | 'success' | 'error'>();
+        expectTypeOf<HttpMutationCallbackPhase>().toEqualTypeOf<'onSuccess' | 'onError'>();
         expectTypeOf<HttpResourceRef<string>['state']>().toMatchTypeOf<() => HttpResourceState<string>>();
         expectTypeOf<HttpMutationRef<number, string>['state']>().toMatchTypeOf<() => HttpMutationState<string>>();
         expectTypeOf<HttpPlatformInterceptor>().toBeFunction();

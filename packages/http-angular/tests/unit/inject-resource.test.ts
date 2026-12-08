@@ -128,6 +128,59 @@ describe('injectResource', () => {
         secondScope.destroy();
     });
 
+    it('keeps shorthand URLs with distinct query strings in separate cache entries while preserving prefix invalidation', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: req.url,
+        }));
+
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+
+        const active = TestBed.runInInjectionContext(() => injectResource<string>('/accounts?status=active'));
+        const blocked = TestBed.runInInjectionContext(() => injectResource<string>('/accounts?status=blocked'));
+
+        TestBed.tick();
+        await flushAsync();
+
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(active.data()).toBe('http://bank.local/api/accounts?status=active');
+        expect(blocked.data()).toBe('http://bank.local/api/accounts?status=blocked');
+    });
+
+    it('passes a stable normalized key snapshot to custom fetchers so caller mutations never alter reload()', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: req.url,
+        }));
+
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+
+        const filter = { status: 'active' };
+        const resource = TestBed.runInInjectionContext(() =>
+            injectResource(['/accounts', filter] as const, async (http, abortSignal, [url, params]) => {
+                const res = await http.get<string>(url, { params, signal: abortSignal });
+                return res.data;
+            }),
+        );
+
+        TestBed.tick();
+        await flushAsync();
+        expect(resource.data()).toBe('http://bank.local/api/accounts?status=active');
+
+        filter.status = 'mutated';
+        await resource.reload();
+
+        expect(resource.data()).toBe('http://bank.local/api/accounts?status=active');
+    });
+
     it('passes the resolved tuple key to the custom fetcher as a single source of truth', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
             status: 200,

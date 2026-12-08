@@ -23,10 +23,7 @@ export interface HttpMutationRef<TVars, TData> {
     readonly reset: () => void;
 }
 
-export interface InjectMutationOptions<TVars, TData> extends Omit<
-    PlatformMutationOptions<TVars, TData>,
-    'onCallbackError'
-> {
+export interface InjectMutationOptions<TVars, TData> extends PlatformMutationOptions<TVars, TData> {
     injector?: Injector;
 }
 
@@ -45,6 +42,7 @@ export function injectMutation<TVars, TData>(
         invalidates: options.invalidates,
         onSuccess: options.onSuccess,
         onError: options.onError,
+        onCallbackError: options.onCallbackError,
     });
 
     const stateSignal = signal<MutationState<TData>>(mutation.getSnapshot());
