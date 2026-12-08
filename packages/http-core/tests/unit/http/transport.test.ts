@@ -115,6 +115,18 @@ describe('FetchTransport', () => {
         });
     });
 
+    it('forwards Fetch credentials mode when configured for HttpOnly cookie sessions', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+        const transport = new FetchTransport(fetchMock);
+
+        await transport.send(createRequest({ credentials: 'include' }));
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            'http://bank.local/api/accounts',
+            expect.objectContaining({ credentials: 'include' }),
+        );
+    });
+
     it('throws ABORTED_ERROR before dispatching fetch when signal is already aborted', async () => {
         const fetchMock = vi.fn<typeof fetch>();
         const transport = new FetchTransport(fetchMock);

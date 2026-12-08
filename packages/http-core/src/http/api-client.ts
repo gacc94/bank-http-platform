@@ -59,6 +59,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 body: options.body,
                 timeoutMs: options.timeoutMs ?? config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
                 signal: options.signal,
+                credentials: options.credentials ?? config.credentials,
                 correlationId,
             };
 

@@ -34,6 +34,8 @@ export interface NormalizedRequest {
     readonly body?: unknown;
     readonly timeoutMs: number;
     readonly signal?: AbortSignal;
+    /** Fetch credentials mode (`same-origin` | `include` | `omit`) for `HttpOnly` cookie / BFF sessions. */
+    readonly credentials?: RequestCredentials;
     readonly correlationId: string;
 }
 
@@ -82,6 +84,8 @@ export interface RequestOptions<TBody = unknown> {
     body?: TBody;
     timeoutMs?: number;
     signal?: AbortSignal;
+    /** Per-request override for Fetch `credentials` (`same-origin` | `include` | `omit`). */
+    credentials?: RequestCredentials;
     /** Set to `false` to explicitly disable instance-level retries for this call. */
     retry?: RetryConfig | false;
     /**
@@ -101,6 +105,8 @@ export interface HttpClientConfig {
     headers?: Record<string, string>;
     /** Default timeout in milliseconds per transport attempt (defaults to `10_000`). */
     timeoutMs?: number;
+    /** Default Fetch credentials mode (e.g. `'include'` for cross-origin BFF `HttpOnly` cookie sessions). */
+    credentials?: RequestCredentials;
     /** Default retry policy for transient errors on idempotent methods. */
     retry?: RetryConfig;
     /** Custom transport adapter (defaults to `FetchTransport`). */

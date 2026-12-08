@@ -329,6 +329,21 @@ describe('createApiClient', () => {
         expect(onError).toHaveBeenCalledWith(expect.objectContaining({ correlationId: 'corr-mapped-1' }));
     });
 
+    it('applies instance credentials by default and allows per-request overrides', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            credentials: 'include',
+            transport,
+        });
+
+        await client.get('/accounts');
+        expect(transport.send).toHaveBeenLastCalledWith(expect.objectContaining({ credentials: 'include' }));
+
+        await client.get('/public/rates', { credentials: 'omit' });
+        expect(transport.send).toHaveBeenLastCalledWith(expect.objectContaining({ credentials: 'omit' }));
+    });
+
     it('allows disabling instance-level retries per request via retry: false', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 503,

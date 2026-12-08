@@ -87,6 +87,7 @@ export class FetchTransport implements HttpTransport {
                 headers,
                 body: serializedBody,
                 signal: controller.signal,
+                ...(request.credentials ? { credentials: request.credentials } : {}),
             });
 
             const data = await parseResponseBody(response, request.correlationId);

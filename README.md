@@ -40,5 +40,5 @@ Toda la especificación detallada, diagramas y decisiones técnicas viven en `do
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | [Arquitectura y estructura](./docs/architecture.md)                                | Capas, diagramas Mermaid, estructura de carpetas del monorepo, reglas de frontera y patrones aplicados. |
 | [Requerimientos y criterios](./docs/requirements.md)                               | Contratos del core, adaptadores, API simulada, consumidores, pruebas, CI/CD y alcance.                  |
-| [Decisiones arquitectónicas (ADRs)](./docs/adr/)                                   | Por qué Headless Core + Thin Adapters, transporte `fetch` + retry idempotente y estrategia SemVer.      |
+| [Decisiones arquitectónicas (ADRs)](./docs/adr/)                                   | Headless Core + Thin Adapters, transporte `fetch` + retry idempotente, SemVer y fronteras de seguridad. |
 | [Enunciado del caso técnico](./docs/Caso_Tecnico_Frontend_Platform_Engineering.md) | Especificación original del desafío.                                                                    |
