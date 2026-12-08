@@ -11,7 +11,8 @@ export type HttpErrorCode =
     | 'ABORTED_ERROR'
     | 'HTTP_CLIENT_ERROR'
     | 'HTTP_SERVER_ERROR'
-    | 'PARSE_ERROR';
+    | 'PARSE_ERROR'
+    | 'UNKNOWN_ERROR';
 
 export interface HttpErrorOptions {
     code: HttpErrorCode;
@@ -99,7 +100,7 @@ export function normalizeUnknownError(error: unknown, correlationId?: string): H
 
     const message = error instanceof Error && error.message ? error.message : 'Unexpected HTTP error';
     return new HttpError({
-        code: 'NETWORK_ERROR',
+        code: 'UNKNOWN_ERROR',
         message,
         correlationId,
         retryable: false,

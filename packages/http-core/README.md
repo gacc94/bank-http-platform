@@ -38,7 +38,7 @@ try {
 
 - **Operaciones REST tipadas:** `get`, `post`, `put`, `delete` y `request` sobre `fetch` nativo tras el puerto `HttpTransport`.
 - **Pipeline de interceptores middleware:** firma `(req, next) => Promise<HttpResponse>` para autenticación, trazabilidad, telemetría o recuperación de errores.
-- **Errores normalizados (`HttpError`):** taxonomía uniforme (`NETWORK_ERROR`, `TIMEOUT_ERROR`, `ABORTED_ERROR`, `HTTP_CLIENT_ERROR`, `HTTP_SERVER_ERROR`, `PARSE_ERROR`) con `isHttpError` y `errorMapper`.
+- **Errores normalizados (`HttpError`):** taxonomía uniforme (`NETWORK_ERROR`, `TIMEOUT_ERROR`, `ABORTED_ERROR`, `HTTP_CLIENT_ERROR`, `HTTP_SERVER_ERROR`, `PARSE_ERROR`, `UNKNOWN_ERROR`) con `isHttpError` y `errorMapper`.
 - **Resiliencia bancaria:** timeout combinado con `AbortSignal` externo y retry con backoff exponencial solo en errores transitorios y métodos idempotentes (`GET`, `PUT`, `DELETE`) por defecto.
 - **Estado observable agnóstico (`Subscribable`):** `LoadingManager`, `Resource<T>`, `Mutation<TVars, TData>` y `PlatformClient` con snapshots inmutables compatibles con Signals y `useSyncExternalStore`.
 

@@ -56,7 +56,17 @@ export class FetchTransport implements HttpTransport {
                     if (!hasHeaderCaseInsensitive(headers, 'content-type')) {
                         headers['Content-Type'] = 'application/json';
                     }
-                    serializedBody = JSON.stringify(request.body);
+                    try {
+                        serializedBody = JSON.stringify(request.body);
+                    } catch (cause) {
+                        throw new HttpError({
+                            code: 'UNKNOWN_ERROR',
+                            message: 'Failed to serialize request body as JSON',
+                            correlationId: request.correlationId,
+                            retryable: false,
+                            cause,
+                        });
+                    }
                 }
             }
 

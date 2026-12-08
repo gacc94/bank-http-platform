@@ -164,7 +164,7 @@ describe('Resource', () => {
             status: 'error',
             isFetching: false,
             error: expect.objectContaining({
-                code: 'NETWORK_ERROR',
+                code: 'UNKNOWN_ERROR',
                 message: 'sync boom',
             }),
         });

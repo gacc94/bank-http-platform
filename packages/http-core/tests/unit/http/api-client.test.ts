@@ -187,6 +187,55 @@ describe('createApiClient', () => {
         expect(onError).not.toHaveBeenCalled();
     });
 
+    it('falls back to the normalized HttpError and still notifies onError when errorMapper throws', async () => {
+        const onError = vi.fn<(error: HttpError) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 500,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { message: 'Original failure' },
+                }),
+            },
+            errorMapper: () => {
+                throw new Error('broken mapper');
+            },
+            onError,
+        });
+
+        await expect(client.get('/accounts')).rejects.toMatchObject({
+            code: 'HTTP_SERVER_ERROR',
+            status: 500,
+            message: 'Original failure',
+        });
+        expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('rethrows the original HttpError even when the global onError observer throws', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 503,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { message: 'Upstream unavailable' },
+                }),
+            },
+            onError: () => {
+                throw new Error('broken logger');
+            },
+        });
+
+        await expect(client.get('/accounts')).rejects.toMatchObject({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Upstream unavailable',
+        });
+    });
+
     it('allows disabling instance-level retries per request via retry: false', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 503,

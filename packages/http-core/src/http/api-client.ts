@@ -168,11 +168,23 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             return response as HttpResponse<TData>;
         } catch (error) {
             const normalized = normalizeUnknownError(error, correlationId);
-            const mapped = config.errorMapper ? config.errorMapper(normalized) : normalized;
+            let mapped = normalized;
+            if (config.errorMapper) {
+                try {
+                    mapped = config.errorMapper(normalized);
+                } catch {
+                    // A faulty errorMapper must never escape un-normalized or bypass `onError`.
+                    mapped = normalized;
+                }
+            }
             // Intentional cancellation (unmount, route change, or TanStack Query abort)
             // is normal control flow and must not trigger global error alerts/logging.
             if (mapped.code !== 'ABORTED_ERROR') {
-                config.onError?.(mapped);
+                try {
+                    config.onError?.(mapped);
+                } catch {
+                    // A faulty error observer (logger/toast) must never mask the original HttpError.
+                }
             }
             throw mapped;
         } finally {

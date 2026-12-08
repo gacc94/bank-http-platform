@@ -167,6 +167,20 @@ describe('FetchTransport', () => {
         });
     });
 
+    it('throws non-retryable UNKNOWN_ERROR without calling fetch when request body cannot be serialized', async () => {
+        const fetchMock = vi.fn<typeof fetch>();
+        const transport = new FetchTransport(fetchMock);
+        const circular: Record<string, unknown> = {};
+        circular.self = circular;
+
+        await expect(transport.send(createRequest({ method: 'POST', body: circular }))).rejects.toMatchObject({
+            code: 'UNKNOWN_ERROR',
+            retryable: false,
+        });
+
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('throws retryable NETWORK_ERROR when fetch rejects with a network failure', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'));
         const transport = new FetchTransport(fetchMock);

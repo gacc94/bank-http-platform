@@ -104,20 +104,22 @@ describe('normalizeUnknownError', () => {
         expect(normalizeUnknownError(original, 'ignored')).toBe(original);
     });
 
-    it('wraps native Error instances preserving message and cause', () => {
+    it('wraps native Error instances into UNKNOWN_ERROR preserving message and cause', () => {
         const cause = new Error('Socket reset');
         const normalized = normalizeUnknownError(cause, 'corr-1');
 
-        expect(normalized.code).toBe('NETWORK_ERROR');
+        expect(normalized.code).toBe('UNKNOWN_ERROR');
+        expect(normalized.retryable).toBe(false);
         expect(normalized.message).toBe('Socket reset');
         expect(normalized.correlationId).toBe('corr-1');
         expect(normalized.cause).toBe(cause);
     });
 
-    it('wraps non-Error thrown values with a fallback message', () => {
+    it('wraps non-Error thrown values into UNKNOWN_ERROR with a fallback message', () => {
         const normalized = normalizeUnknownError({ unexpected: true }, 'corr-2');
 
-        expect(normalized.code).toBe('NETWORK_ERROR');
+        expect(normalized.code).toBe('UNKNOWN_ERROR');
+        expect(normalized.retryable).toBe(false);
         expect(normalized.message).toBe('Unexpected HTTP error');
         expect(normalized.correlationId).toBe('corr-2');
     });
