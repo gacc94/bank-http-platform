@@ -1,5 +1,12 @@
+// Primitives
+export { Subscribable, type Listener } from './primitives/subscribable.js';
+
+// Utils
+export { hasHeaderCaseInsensitive, mergeHeaders } from './utils/headers.js';
+export { buildRequestUrl, normalizeRoutePath } from './utils/url.js';
+
 // HTTP layer
-export { buildRequestUrl, createApiClient, mergeHeaders, normalizeRoutePath } from './http/api-client.js';
+export { createApiClient } from './http/api-client.js';
 export {
     HttpError,
     createHttpStatusError,
@@ -51,4 +58,3 @@ export {
     type PlatformMutationOptions,
 } from './state/platform-client.js';
 export { Resource, type ResourceFetcher, type ResourceState, type ResourceStatus } from './state/resource.js';
-export { Subscribable, type Listener } from './state/subscribable.js';

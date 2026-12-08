@@ -1,3 +1,4 @@
+import { hasHeaderCaseInsensitive } from '../utils/headers.js';
 import { HttpError, isHttpError } from './errors.js';
 import type { HttpTransport, NormalizedRequest, RawResponse } from './types.js';
 
@@ -133,11 +134,6 @@ export class FetchTransport implements HttpTransport {
             request.signal?.removeEventListener('abort', onExternalAbort);
         }
     }
-}
-
-function hasHeaderCaseInsensitive(headers: Record<string, string>, name: string): boolean {
-    const target = name.toLowerCase();
-    return Object.keys(headers).some((key) => key.toLowerCase() === target);
 }
 
 async function parseResponseBody(response: Response, correlationId: string): Promise<unknown> {

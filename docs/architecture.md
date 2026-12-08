@@ -155,6 +155,11 @@ bank-http-platform/
 ├── packages/
 │   ├── http-core/                          # @bank/http-core (0 deps de UI, núcleo agnóstico)
 │   │   ├── src/
+│   │   │   ├── primitives/
+│   │   │   │   └── subscribable.ts         # Primitiva Observer Push/Pull (0 imports internos)
+│   │   │   ├── utils/
+│   │   │   │   ├── url.ts                  # normalizeRoutePath, buildRequestUrl
+│   │   │   │   └── headers.ts              # mergeHeaders, hasHeaderCaseInsensitive
 │   │   │   ├── http/
 │   │   │   │   ├── api-client.ts           # ApiClient (get, post, put, delete, config merge)
 │   │   │   │   ├── errors.ts               # HttpError, HttpErrorCode, isHttpError, ErrorNormalizer
@@ -164,7 +169,6 @@ bank-http-platform/
 │   │   │   │   ├── transport.ts            # Puerto HttpTransport + FetchTransport
 │   │   │   │   └── types.ts                # Contratos públicos HTTP
 │   │   │   ├── state/
-│   │   │   │   ├── subscribable.ts         # Primitiva Observer Push/Pull
 │   │   │   │   ├── key.ts                  # Hash determinista y normalización de rutas/claves
 │   │   │   │   ├── resource.ts             # Resource<T> (máquina de estados, dedupe, cancelación)
 │   │   │   │   ├── mutation.ts             # Mutation<TVars, TData> (mutateAsync, invalidación)

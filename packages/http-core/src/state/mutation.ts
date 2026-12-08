@@ -1,5 +1,5 @@
 import { normalizeUnknownError, type HttpError } from '../http/errors.js';
-import { Subscribable } from './subscribable.js';
+import { Subscribable } from '../primitives/subscribable.js';
 
 export type MutationStatus = 'idle' | 'loading' | 'success' | 'error';
 

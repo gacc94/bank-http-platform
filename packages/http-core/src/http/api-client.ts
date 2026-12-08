@@ -1,3 +1,5 @@
+import { mergeHeaders } from '../utils/headers.js';
+import { buildRequestUrl, normalizeRoutePath } from '../utils/url.js';
 import { createHttpStatusError, normalizeUnknownError } from './errors.js';
 import { InterceptorManager, runInterceptorPipeline } from './interceptors.js';
 import { LoadingManager } from './loading-manager.js';
@@ -9,86 +11,10 @@ import type {
     HttpMethod,
     HttpResponse,
     NormalizedRequest,
-    QueryParams,
     RequestOptions,
 } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-
-/**
- * Normalizes a request path into a canonical leading-slash route key
- * (e.g. `accounts/` -> `/accounts`), used as the default loading and cache
- * identity so consumers do not need to repeat manual keys.
- */
-export function normalizeRoutePath(path: string): string {
-    if (/^https?:\/\//i.test(path)) {
-        try {
-            return new URL(path).pathname.replace(/\/+$/, '') || '/';
-        } catch {
-            return path;
-        }
-    }
-
-    const [withoutQuery = ''] = path.split('?');
-    const trimmed = withoutQuery.replace(/^\/+|\/+$/g, '');
-    return trimmed ? `/${trimmed}` : '/';
-}
-
-export function buildRequestUrl(baseUrl: string | undefined, path: string, params?: QueryParams): string {
-    const isAbsolute = /^https?:\/\//i.test(path);
-    let url: string;
-
-    if (isAbsolute || !baseUrl) {
-        url = path;
-    } else {
-        const cleanBase = baseUrl.replace(/\/+$/, '');
-        const cleanPath = path.replace(/^\/+/, '');
-        url = cleanPath ? `${cleanBase}/${cleanPath}` : cleanBase;
-    }
-
-    if (!params) {
-        return url;
-    }
-
-    const queryIndex = url.indexOf('?');
-    const basePart = queryIndex >= 0 ? url.slice(0, queryIndex) : url;
-    const existingQuery = queryIndex >= 0 ? url.slice(queryIndex + 1) : '';
-    const searchParams = new URLSearchParams(existingQuery);
-
-    for (const [key, value] of Object.entries(params)) {
-        if (value !== undefined && value !== null) {
-            // `set()` overrides duplicate keys already present in `path` instead of appending duplicates.
-            searchParams.set(key, String(value));
-        }
-    }
-
-    const queryString = searchParams.toString();
-    return queryString ? `${basePart}?${queryString}` : basePart;
-}
-
-/**
- * Merges HTTP header maps case-insensitively (per RFC 9110): later maps replace
- * earlier entries regardless of casing (e.g. `authorization` overrides `Authorization`)
- * instead of sending duplicate headers with different capitalization.
- */
-export function mergeHeaders(...sources: ReadonlyArray<Record<string, string> | undefined>): Record<string, string> {
-    const entries = new Map<string, readonly [string, string]>();
-
-    for (const source of sources) {
-        if (!source) {
-            continue;
-        }
-        for (const [name, value] of Object.entries(source)) {
-            entries.set(name.toLowerCase(), [name, value]);
-        }
-    }
-
-    const result: Record<string, string> = {};
-    for (const [originalName, value] of entries.values()) {
-        result[originalName] = value;
-    }
-    return result;
-}
 
 function defaultCorrelationId(): string {
     if (typeof globalThis.crypto?.randomUUID === 'function') {

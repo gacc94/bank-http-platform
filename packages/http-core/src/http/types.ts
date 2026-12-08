@@ -1,12 +1,11 @@
+import type { QueryParams, QueryParamValue } from '../utils/url.js';
 import type { HttpError } from './errors.js';
 import type { InterceptorManager } from './interceptors.js';
 import type { LoadingManager } from './loading-manager.js';
 
+export type { QueryParams, QueryParamValue };
+
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
-
-export type QueryParamValue = string | number | boolean | null | undefined;
-
-export type QueryParams = Record<string, QueryParamValue>;
 
 export interface RetryConfig {
     /**

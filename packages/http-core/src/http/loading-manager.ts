@@ -1,4 +1,4 @@
-import { Subscribable } from '../state/subscribable.js';
+import { Subscribable } from '../primitives/subscribable.js';
 
 export interface LoadingSnapshot {
     readonly isLoading: boolean;

@@ -2,66 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
     HttpError,
-    buildRequestUrl,
     createApiClient,
-    mergeHeaders,
-    normalizeRoutePath,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
 } from '../../../src/index.js';
-
-describe('normalizeRoutePath', () => {
-    it('adds a leading slash and removes trailing slashes from relative paths', () => {
-        expect(normalizeRoutePath('accounts')).toBe('/accounts');
-        expect(normalizeRoutePath('/accounts/')).toBe('/accounts');
-        expect(normalizeRoutePath('/')).toBe('/');
-    });
-
-    it('strips query parameters when deriving a canonical route key', () => {
-        expect(normalizeRoutePath('/accounts/123?delay=200&fail=500')).toBe('/accounts/123');
-    });
-
-    it('extracts normalized pathname from absolute HTTP URLs', () => {
-        expect(normalizeRoutePath('https://api.bank.test/v1/accounts/')).toBe('/v1/accounts');
-    });
-});
-
-describe('buildRequestUrl', () => {
-    it('joins baseUrl and relative path without duplicate slashes', () => {
-        expect(buildRequestUrl('http://localhost:3001/api/', '/accounts')).toBe('http://localhost:3001/api/accounts');
-    });
-
-    it('appends defined query parameters while omitting null and undefined values', () => {
-        expect(
-            buildRequestUrl('http://localhost:3001/api', '/movements', {
-                accountId: 'acc-1',
-                limit: 10,
-                includePending: true,
-                omitted: undefined,
-                alsoOmitted: null,
-            }),
-        ).toBe('http://localhost:3001/api/movements?accountId=acc-1&limit=10&includePending=true');
-    });
-
-    it('uses & separator when path already contains query parameters', () => {
-        expect(buildRequestUrl('http://localhost:3001/api', '/accounts?active=1', { page: 2 })).toBe(
-            'http://localhost:3001/api/accounts?active=1&page=2',
-        );
-    });
-
-    it('overrides duplicate query parameter keys already present in path', () => {
-        expect(buildRequestUrl('http://localhost:3001/api', '/accounts?page=1&active=1', { page: 3 })).toBe(
-            'http://localhost:3001/api/accounts?page=3&active=1',
-        );
-    });
-
-    it('preserves absolute path URLs without prepending baseUrl', () => {
-        expect(buildRequestUrl('http://localhost:3001/api', 'https://other.test/health')).toBe(
-            'https://other.test/health',
-        );
-    });
-});
 
 const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
     send: vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
@@ -70,21 +15,6 @@ const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
         headers: new Headers(),
         data,
     }),
-});
-
-describe('mergeHeaders', () => {
-    it('overrides earlier headers case-insensitively without keeping duplicate keys', () => {
-        const merged = mergeHeaders(
-            { Accept: 'application/json', Authorization: 'Bearer old' },
-            { authorization: 'Bearer new', 'x-channel': 'mobile' },
-        );
-
-        expect(merged).toEqual({
-            Accept: 'application/json',
-            authorization: 'Bearer new',
-            'x-channel': 'mobile',
-        });
-    });
 });
 
 describe('createApiClient', () => {
