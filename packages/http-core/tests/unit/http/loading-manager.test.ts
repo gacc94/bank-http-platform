@@ -94,6 +94,22 @@ describe('LoadingManager', () => {
         expect(manager.getSnapshot().byKey['__proto__']).toBeUndefined();
     });
 
+    it('tracks an explicit empty string key and allows global-only tracking when key is undefined', () => {
+        const manager = new LoadingManager();
+
+        const stopEmpty = manager.start('');
+        expect(manager.isKeyLoading('')).toBe(true);
+        expect(manager.getSnapshot().byKey['']).toBe(1);
+        stopEmpty();
+        expect(manager.isKeyLoading('')).toBe(false);
+
+        const stopGlobal = manager.start();
+        expect(manager.getSnapshot().isLoading).toBe(true);
+        expect(manager.getSnapshot().byKey).toEqual({});
+        stopGlobal();
+        expect(manager.getSnapshot().isLoading).toBe(false);
+    });
+
     it('notifies subscribers on each transition and stops notifying after unsubscribe', () => {
         const manager = new LoadingManager();
         const listener = vi.fn<() => void>();

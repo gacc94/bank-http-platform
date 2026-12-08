@@ -41,7 +41,7 @@ export class LoadingManager extends Subscribable {
         let stopped = false;
         this.pendingCount += 1;
 
-        if (key) {
+        if (key !== undefined) {
             this.keyCounts.set(key, (this.keyCounts.get(key) ?? 0) + 1);
         }
 
@@ -54,7 +54,7 @@ export class LoadingManager extends Subscribable {
             stopped = true;
             this.pendingCount = Math.max(0, this.pendingCount - 1);
 
-            if (key) {
+            if (key !== undefined) {
                 const next = (this.keyCounts.get(key) ?? 1) - 1;
                 if (next <= 0) {
                     this.keyCounts.delete(key);

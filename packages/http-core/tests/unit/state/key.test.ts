@@ -60,6 +60,52 @@ describe('hashResourceKey', () => {
         expect(uniqueHashes.size).toBe(5);
     });
 
+    it('distinguishes Date, Map, Set, and RegExp segments from strings and plain objects', () => {
+        const iso = '2026-01-15T10:00:00.000Z';
+        const dateHash = hashResourceKey(['/movements', new Date(iso)]);
+        const isoStringHash = hashResourceKey(['/movements', iso]);
+        const invalidDateHash = hashResourceKey(['/movements', new Date('invalid')]);
+        const emptyObjectHash = hashResourceKey(['/movements', {}]);
+        const emptyMapHash = hashResourceKey(['/movements', new Map()]);
+        const emptySetHash = hashResourceKey(['/movements', new Set()]);
+        const regexHash = hashResourceKey(['/movements', /abc/i]);
+
+        const uniqueHashes = new Set([
+            dateHash,
+            isoStringHash,
+            invalidDateHash,
+            emptyObjectHash,
+            emptyMapHash,
+            emptySetHash,
+            regexHash,
+        ]);
+        expect(uniqueHashes.size).toBe(7);
+    });
+
+    it('hashes Map and Set entries deterministically regardless of insertion order and snapshots them against mutation', () => {
+        const mapA = new Map<string, number>([
+            ['a', 1],
+            ['b', 2],
+        ]);
+        const mapB = new Map<string, number>([
+            ['b', 2],
+            ['a', 1],
+        ]);
+        const setA = new Set(['PEN', 'USD']);
+        const setB = new Set(['USD', 'PEN']);
+
+        expect(hashResourceKey(['/movements', mapA])).toBe(hashResourceKey(['/movements', mapB]));
+        expect(hashResourceKey(['/movements', setA])).toBe(hashResourceKey(['/movements', setB]));
+
+        const normalized = normalizeResourceKey(['/movements', mapA, setA, /acc/g]);
+        mapA.set('c', 3);
+        setA.add('EUR');
+
+        expect(normalized[1]).toEqual(mapB);
+        expect(normalized[2]).toEqual(setB);
+        expect(normalized[3]).toEqual(/acc/g);
+    });
+
     it('distinguishes undefined tuple segments from null', () => {
         expect(hashResourceKey(['/movements', undefined])).not.toBe(hashResourceKey(['/movements', null]));
     });

@@ -85,7 +85,25 @@ function stableStringify(value: unknown): string {
     }
 
     if (value instanceof Date) {
-        return JSON.stringify(value.toISOString());
+        return `__date__:${Number.isNaN(value.getTime()) ? 'Invalid' : value.toISOString()}`;
+    }
+
+    if (value instanceof RegExp) {
+        return `__regexp__:${value.toString()}`;
+    }
+
+    if (value instanceof Map) {
+        const entries = Array.from(value.entries())
+            .map(([k, v]) => `[${stableStringify(k)},${stableStringify(v)}]`)
+            .toSorted();
+        return `__map__:[${entries.join(',')}]`;
+    }
+
+    if (value instanceof Set) {
+        const items = Array.from(value.values())
+            .map((item) => stableStringify(item))
+            .toSorted();
+        return `__set__:[${items.join(',')}]`;
     }
 
     const record = value as Record<string, unknown>;
@@ -109,6 +127,26 @@ function cloneKeyValue(value: unknown): unknown {
 
     if (value instanceof Date) {
         return new Date(value.getTime());
+    }
+
+    if (value instanceof RegExp) {
+        return new RegExp(value.source, value.flags);
+    }
+
+    if (value instanceof Map) {
+        const cloned = new Map<unknown, unknown>();
+        for (const [k, v] of value.entries()) {
+            cloned.set(cloneKeyValue(k), cloneKeyValue(v));
+        }
+        return cloned;
+    }
+
+    if (value instanceof Set) {
+        const cloned = new Set<unknown>();
+        for (const item of value.values()) {
+            cloned.add(cloneKeyValue(item));
+        }
+        return cloned;
     }
 
     if (Array.isArray(value)) {
