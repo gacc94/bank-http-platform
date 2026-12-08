@@ -153,6 +153,7 @@ describe('hashResourceKey', () => {
 
         expect(() => hashResourceKey(['/movements', () => 'a'])).toThrow(TypeError);
         expect(() => hashResourceKey(['/movements', Symbol('key')])).toThrow(TypeError);
+        expect(() => hashResourceKey(['/movements', { [Symbol('tag')]: 'vip' }])).toThrow(TypeError);
         expect(() => hashResourceKey(['/movements', new CustomFilter()])).toThrow(TypeError);
         expect(() => hashResourceKey(['/movements', new WeakMap()])).toThrow(TypeError);
     });

@@ -88,6 +88,12 @@ function assertUnsupportedObject(value: object): never {
     throw new TypeError(`Unsupported non-plain object in resource key: ${constructorName}`);
 }
 
+function assertNoSymbolKeys(value: Record<string, unknown>): void {
+    if (Object.getOwnPropertySymbols(value).length > 0) {
+        throw new TypeError('Resource key objects cannot contain symbol properties');
+    }
+}
+
 function stableStringify(value: unknown, seen: WeakSet<object>): string {
     assertSupportedScalar(value);
 
@@ -155,6 +161,8 @@ function stableStringify(value: unknown, seen: WeakSet<object>): string {
         if (!isPlainObject(value)) {
             assertUnsupportedObject(value);
         }
+
+        assertNoSymbolKeys(value);
 
         const sortedKeys = Object.keys(value).toSorted();
         const entries = sortedKeys
@@ -227,6 +235,8 @@ function cloneKeyValue(value: unknown, seen: WeakSet<object>): unknown {
         if (!isPlainObject(value)) {
             assertUnsupportedObject(value);
         }
+
+        assertNoSymbolKeys(value);
 
         const copy = Object.create(null) as Record<string, unknown>;
         for (const [key, entryValue] of Object.entries(value)) {
