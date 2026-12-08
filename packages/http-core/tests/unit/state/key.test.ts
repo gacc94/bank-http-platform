@@ -157,6 +157,20 @@ describe('hashResourceKey', () => {
         expect(() => hashResourceKey(['/movements', new WeakMap()])).toThrow(TypeError);
     });
 
+    it('distinguishes sparse arrays with holes from empty arrays and explicit undefined entries', () => {
+        const sparseOne: unknown[] = [];
+        sparseOne.length = 1;
+        const sparseTwo: unknown[] = [];
+        sparseTwo.length = 2;
+
+        const empty = hashResourceKey(['/movements', []]);
+        const sparseOneHash = hashResourceKey(['/movements', sparseOne]);
+        const sparseTwoHash = hashResourceKey(['/movements', sparseTwo]);
+        const explicitUndefined = hashResourceKey(['/movements', [undefined]]);
+
+        expect(new Set([empty, sparseOneHash, sparseTwoHash, explicitUndefined]).size).toBe(4);
+    });
+
     it('distinguishes undefined tuple segments from null', () => {
         expect(hashResourceKey(['/movements', undefined])).not.toBe(hashResourceKey(['/movements', null]));
     });

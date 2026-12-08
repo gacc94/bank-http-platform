@@ -22,11 +22,11 @@ export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
         return [normalizeRoutePath(key)];
     }
 
-    if (key.length > 0 && typeof key[0] === 'string') {
-        return [normalizeRoutePath(key[0]), ...key.slice(1).map((segment) => cloneKeyValue(segment, new WeakSet()))];
+    const cloned = cloneKeyValue(key, new WeakSet()) as unknown[];
+    if (cloned.length > 0 && typeof cloned[0] === 'string') {
+        cloned[0] = normalizeRoutePath(cloned[0]);
     }
-
-    return key.map((segment) => cloneKeyValue(segment, new WeakSet()));
+    return cloned;
 }
 
 /**
@@ -114,7 +114,11 @@ function stableStringify(value: unknown, seen: WeakSet<object>): string {
     seen.add(value);
     try {
         if (Array.isArray(value)) {
-            return `[${value.map((item) => stableStringify(item, seen)).join(',')}]`;
+            const parts: string[] = [];
+            for (let index = 0; index < value.length; index += 1) {
+                parts.push(index in value ? stableStringify(value[index], seen) : '__hole__');
+            }
+            return `[${parts.join(',')}]`;
         }
 
         if (value instanceof Date) {
@@ -210,7 +214,14 @@ function cloneKeyValue(value: unknown, seen: WeakSet<object>): unknown {
         }
 
         if (Array.isArray(value)) {
-            return value.map((item) => cloneKeyValue(item, seen));
+            const cloned: unknown[] = [];
+            cloned.length = value.length;
+            for (let index = 0; index < value.length; index += 1) {
+                if (index in value) {
+                    cloned[index] = cloneKeyValue(value[index], seen);
+                }
+            }
+            return cloned;
         }
 
         if (!isPlainObject(value)) {
