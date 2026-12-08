@@ -1,0 +1,74 @@
+{
+    "name": "@bank/http-angular",
+    "version": "0.1.0",
+    "description": "Thin Angular Signals and DI adapter over @bank/http-core for standardized banking REST consumption.",
+    "keywords": [
+        "angular",
+        "dependency-injection",
+        "error-handling",
+        "http",
+        "loading-state",
+        "platform",
+        "signals",
+        "typescript",
+        "zoneless"
+    ],
+    "homepage": "https://github.com/gacc94/bank-http-platform/tree/main/packages/http-angular#readme",
+    "bugs": {
+        "url": "https://github.com/gacc94/bank-http-platform/issues"
+    },
+    "license": "MIT",
+    "author": "Gustavo Caqui <gustavocaqui94@gmail.com>",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/gacc94/bank-http-platform.git",
+        "directory": "packages/http-angular"
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "type": "module",
+    "sideEffects": false,
+    "main": "./dist/index.cjs",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "import": {
+                "types": "./dist/index.d.ts",
+                "default": "./dist/index.js"
+            },
+            "require": {
+                "types": "./dist/index.d.cts",
+                "default": "./dist/index.cjs"
+            }
+        },
+        "./package.json": "./package.json"
+    },
+    "scripts": {
+        "build": "tsdown",
+        "lint": "oxlint .",
+        "typecheck": "tsc --noEmit -p tsconfig.json",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "test:coverage": "vitest run --coverage",
+        "test:build": "publint --strict && attw --pack"
+    },
+    "dependencies": {
+        "@bank/http-core": "workspace:*"
+    },
+    "devDependencies": {
+        "@angular/compiler": "^22.3.2",
+        "@angular/core": "^22.3.2",
+        "@angular/platform-browser": "^22.3.2",
+        "happy-dom": "^20.0.11",
+        "rxjs": "^7.8.2"
+    },
+    "peerDependencies": {
+        "@angular/core": ">=18.0.0"
+    },
+    "engines": {
+        "node": ">=20.0.0"
+    }
+}
