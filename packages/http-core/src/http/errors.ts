@@ -45,6 +45,24 @@ export class HttpError extends Error {
         this.correlationId = options.correlationId;
         this.retryable = options.retryable ?? false;
     }
+
+    /**
+     * Returns a new `HttpError` preserving existing metadata (`code`, `status`,
+     * `details`, `correlationId`, `retryable`, `cause`) with selected fields
+     * overridden. Safer than `{ ...error }`, which drops non-enumerable `Error`
+     * properties such as `message` and `cause`.
+     */
+    with(overrides: Partial<HttpErrorOptions>): HttpError {
+        return new HttpError({
+            code: overrides.code ?? this.code,
+            message: overrides.message ?? this.message,
+            status: 'status' in overrides ? overrides.status : this.status,
+            details: 'details' in overrides ? overrides.details : this.details,
+            correlationId: 'correlationId' in overrides ? overrides.correlationId : this.correlationId,
+            retryable: overrides.retryable ?? this.retryable,
+            cause: 'cause' in overrides ? overrides.cause : (this.cause ?? this),
+        });
+    }
 }
 
 export function isHttpError(error: unknown): error is HttpError {
@@ -96,15 +114,7 @@ export function createHttpStatusError(raw: RawResponse, correlationId: string): 
 export function normalizeUnknownError(error: unknown, correlationId?: string): HttpError {
     if (isHttpError(error)) {
         if (!error.correlationId && correlationId) {
-            return new HttpError({
-                code: error.code,
-                message: error.message,
-                status: error.status,
-                details: error.details,
-                correlationId,
-                retryable: error.retryable,
-                cause: error.cause ?? error,
-            });
+            return error.with({ correlationId });
         }
         return error;
     }

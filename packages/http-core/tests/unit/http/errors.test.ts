@@ -35,6 +35,33 @@ describe('isHttpError', () => {
         expect(isHttpError('error-string')).toBe(false);
         expect(isHttpError(null)).toBe(false);
     });
+
+    it('creates an updated copy via error.with() while preserving metadata and non-enumerable cause', () => {
+        const rootCause = new Error('upstream timeout');
+        const original = new HttpError({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Service Unavailable',
+            details: { region: 'pe-1' },
+            correlationId: 'corr-503',
+            retryable: true,
+            cause: rootCause,
+        });
+
+        const mapped = original.with({ message: 'Servicio temporalmente no disponible' });
+
+        expect(mapped).not.toBe(original);
+        expect(isHttpError(mapped)).toBe(true);
+        expect(mapped).toMatchObject({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Servicio temporalmente no disponible',
+            details: { region: 'pe-1' },
+            correlationId: 'corr-503',
+            retryable: true,
+        });
+        expect(mapped.cause).toBe(rootCause);
+    });
 });
 
 describe('extractErrorMessage', () => {
