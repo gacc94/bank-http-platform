@@ -20,18 +20,6 @@ Prueba técnica de **Frontend Platform Engineering**: librería reutilizable e i
 | **Consumidor A: Cuentas**     | App Angular que lista cuentas, consulta detalle y muestra estados de carga y error.                  |
 | **Consumidor B: Movimientos** | App React que lista movimientos, consulta detalle y registra un movimiento simulado.                 |
 
-## Inicio rápido
-
-Requisitos: **Node.js 22+** y **pnpm 12+**.
-
-```bash
-pnpm install
-pnpm format:check
-pnpm lint
-pnpm typecheck
-pnpm build
-```
-
 ## Documentación
 
 Toda la especificación detallada, diagramas y decisiones técnicas viven en `docs/`:
