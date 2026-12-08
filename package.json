@@ -5,17 +5,23 @@
     "license": "MIT",
     "type": "module",
     "scripts": {
+        "prepare": "lefthook install",
         "format": "oxfmt --write .",
         "format:check": "oxfmt --check .",
         "lint": "oxlint .",
         "lint:fix": "oxlint --fix .",
         "typecheck": "nx run-many -t typecheck",
-        "build": "nx run-many -t build"
+        "build": "nx run-many -t build",
+        "release:dry": "nx release --skip-publish --dry-run"
     },
     "dependencies": {},
     "devDependencies": {
+        "@commitlint/cli": "^21.3.0",
+        "@commitlint/config-conventional": "^21.3.0",
+        "@commitlint/types": "^21.3.0",
         "@nx/js": "24.1.1",
         "@swc/helpers": "~0.5.18",
+        "lefthook": "^2.3.1",
         "nx": "24.1.1",
         "oxfmt": "^0.72.0",
         "oxlint": "^1.96.0",

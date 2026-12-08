@@ -17,4 +17,5 @@ export default defineConfig({
         '.gemini/**',
         'pnpm-lock.yaml',
     ],
+    overrides: [],
 });

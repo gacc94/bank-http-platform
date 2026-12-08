@@ -25,5 +25,22 @@
                 }
             }
         }
-    ]
+    ],
+    "release": {
+        "projects": ["packages/*"],
+        "projectsRelationship": "fixed",
+        "version": {
+            "conventionalCommits": true
+        },
+        "changelog": {
+            "automaticFromRef": true,
+            "workspaceChangelog": true,
+            "projectChangelogs": true
+        },
+        "git": {
+            "commit": true,
+            "commitMessage": "chore(release): publish {version}",
+            "tag": true
+        }
+    }
 }

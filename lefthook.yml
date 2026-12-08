@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=./node_modules/lefthook/schema.json
+
+min_version: 2.0.0
+
+pre-commit:
+    parallel: false
+    jobs:
+        - name: oxlint
+          glob: '*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'
+          run: pnpm exec oxlint --fix {staged_files}
+          stage_fixed: true
+
+        - name: oxfmt
+          glob: '*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,json,jsonc,md,yml,yaml,html,css,scss}'
+          run: pnpm exec oxfmt --write {staged_files}
+          stage_fixed: true
+
+commit-msg:
+    jobs:
+        - name: commitlint
+          run: pnpm exec commitlint --edit {1}
