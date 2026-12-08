@@ -1,4 +1,4 @@
-import type { RawResponse } from './types.js';
+import type { RawResponse } from './types';
 
 /**
  * Uniform error taxonomy exposed to every consumer regardless of framework or

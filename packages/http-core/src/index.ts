@@ -1,12 +1,12 @@
 // Primitives
-export { Subscribable, type Listener } from './primitives/subscribable.js';
+export { Subscribable, type Listener } from './primitives/subscribable';
 
 // Utils
-export { hasHeaderCaseInsensitive, mergeHeaders } from './utils/headers.js';
-export { buildRequestUrl, normalizeRoutePath } from './utils/url.js';
+export { mergeHeaders } from './utils/headers';
+export { buildRequestUrl, normalizeRoutePath } from './utils/url';
 
 // HTTP layer
-export { createApiClient } from './http/api-client.js';
+export { createApiClient } from './http/api-client';
 export {
     HttpError,
     createHttpStatusError,
@@ -15,11 +15,11 @@ export {
     normalizeUnknownError,
     type HttpErrorCode,
     type HttpErrorOptions,
-} from './http/errors.js';
-export { InterceptorManager, runInterceptorPipeline } from './http/interceptors.js';
-export { LoadingManager, type LoadingSnapshot } from './http/loading-manager.js';
-export { executeWithRetry, isIdempotentMethod } from './http/resilience.js';
-export { FetchTransport } from './http/transport.js';
+} from './http/errors';
+export { InterceptorManager, runInterceptorPipeline } from './http/interceptors';
+export { LoadingManager, type LoadingSnapshot } from './http/loading-manager';
+export { executeWithRetry, isIdempotentMethod } from './http/resilience';
+export { FetchTransport } from './http/transport';
 export type {
     ApiClient,
     HttpClientConfig,
@@ -34,7 +34,7 @@ export type {
     RawResponse,
     RequestOptions,
     RetryConfig,
-} from './http/types.js';
+} from './http/types';
 
 // State layer
 export {
@@ -43,18 +43,18 @@ export {
     normalizeResourceKey,
     type NormalizedResourceKey,
     type ResourceKey,
-} from './state/key.js';
+} from './state/key';
 export {
     Mutation,
     type MutationCallbacks,
     type MutationFn,
     type MutationState,
     type MutationStatus,
-} from './state/mutation.js';
+} from './state/mutation';
 export {
     PlatformClient,
     createPlatformClient,
     isPlatformClient,
     type PlatformMutationOptions,
-} from './state/platform-client.js';
-export { Resource, type ResourceFetcher, type ResourceState, type ResourceStatus } from './state/resource.js';
+} from './state/platform-client';
+export { Resource, type ResourceFetcher, type ResourceState, type ResourceStatus } from './state/resource';

@@ -1,4 +1,4 @@
-import { normalizeRoutePath } from '../utils/url.js';
+import { normalizeRoutePath } from '../utils/url';
 
 /**
  * Accepts either a plain REST path (e.g. `'/movements'`) for zero-boilerplate

@@ -1,6 +1,6 @@
-import { hasHeaderCaseInsensitive } from '../utils/headers.js';
-import { HttpError, isHttpError } from './errors.js';
-import type { HttpTransport, NormalizedRequest, RawResponse } from './types.js';
+import { hasHeaderCaseInsensitive } from '../utils/headers';
+import { HttpError, isHttpError } from './errors';
+import type { HttpTransport, NormalizedRequest, RawResponse } from './types';
 
 /**
  * Default `HttpTransport` implementation backed by the standard Web `fetch` API

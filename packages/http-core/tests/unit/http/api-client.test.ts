@@ -6,7 +6,7 @@ import {
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
-} from '../../../src/index.js';
+} from '../../../src/index';
 
 const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
     send: vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({

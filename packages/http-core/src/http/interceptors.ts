@@ -1,4 +1,4 @@
-import type { HttpInterceptor, HttpResponse, NextFn, NormalizedRequest } from './types.js';
+import type { HttpInterceptor, HttpResponse, NextFn, NormalizedRequest } from './types';
 
 /**
  * Manages middleware interceptors registered on an `ApiClient` instance.

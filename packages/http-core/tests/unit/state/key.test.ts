@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hashResourceKey, matchesResourcePrefix, normalizeResourceKey } from '../../../src/index.js';
+import { hashResourceKey, matchesResourcePrefix, normalizeResourceKey } from '../../../src/index';
 
 describe('normalizeResourceKey', () => {
     it('normalizes string routes into single-element tuples with canonical leading slash', () => {

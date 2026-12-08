@@ -6,7 +6,7 @@ import {
     runInterceptorPipeline,
     type HttpResponse,
     type NormalizedRequest,
-} from '../../../src/index.js';
+} from '../../../src/index';
 
 const createRequest = (): NormalizedRequest => ({
     method: 'GET',

@@ -1,18 +1,11 @@
-import { mergeHeaders } from '../utils/headers.js';
-import { buildRequestUrl, normalizeRoutePath } from '../utils/url.js';
-import { createHttpStatusError, normalizeUnknownError } from './errors.js';
-import { InterceptorManager, runInterceptorPipeline } from './interceptors.js';
-import { LoadingManager } from './loading-manager.js';
-import { executeWithRetry } from './resilience.js';
-import { FetchTransport } from './transport.js';
-import type {
-    ApiClient,
-    HttpClientConfig,
-    HttpMethod,
-    HttpResponse,
-    NormalizedRequest,
-    RequestOptions,
-} from './types.js';
+import { mergeHeaders } from '../utils/headers';
+import { buildRequestUrl, normalizeRoutePath } from '../utils/url';
+import { createHttpStatusError, normalizeUnknownError } from './errors';
+import { InterceptorManager, runInterceptorPipeline } from './interceptors';
+import { LoadingManager } from './loading-manager';
+import { executeWithRetry } from './resilience';
+import { FetchTransport } from './transport';
+import type { ApiClient, HttpClientConfig, HttpMethod, HttpResponse, NormalizedRequest, RequestOptions } from './types';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 

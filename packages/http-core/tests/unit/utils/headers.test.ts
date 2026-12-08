@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasHeaderCaseInsensitive, mergeHeaders } from '../../../src/index.js';
+import { hasHeaderCaseInsensitive, mergeHeaders } from '../../../src/utils/headers';
 
 describe('mergeHeaders', () => {
     it('overrides earlier headers case-insensitively without keeping duplicate keys', () => {

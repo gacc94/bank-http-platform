@@ -1,7 +1,7 @@
-import type { QueryParams, QueryParamValue } from '../utils/url.js';
-import type { HttpError } from './errors.js';
-import type { InterceptorManager } from './interceptors.js';
-import type { LoadingManager } from './loading-manager.js';
+import type { QueryParams, QueryParamValue } from '../utils/url';
+import type { HttpError } from './errors';
+import type { InterceptorManager } from './interceptors';
+import type { LoadingManager } from './loading-manager';
 
 export type { QueryParams, QueryParamValue };
 

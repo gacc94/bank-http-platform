@@ -2,7 +2,7 @@ import { HttpResponse as MswResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { createApiClient } from '../../src/index.js';
+import { createApiClient } from '../../src/index';
 
 const BASE_URL = 'http://bank.local/api';
 

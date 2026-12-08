@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { Subscribable } from '../../../src/index.js';
+import { Subscribable } from '../../../src/index';
 
 class TestSubscribable extends Subscribable {
     readonly onSubscribeSpy = vi.fn<() => void>();

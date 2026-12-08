@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { HttpError, Resource } from '../../../src/index.js';
+import { HttpError, Resource } from '../../../src/index';
 
 describe('Resource', () => {
     it('starts in idle state with no data, no error, and isFetching false', () => {

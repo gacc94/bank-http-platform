@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { LoadingManager } from '../../../src/index.js';
+import { LoadingManager } from '../../../src/index';
 
 describe('LoadingManager', () => {
     it('starts idle with a referentially stable snapshot', () => {

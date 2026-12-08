@@ -6,7 +6,7 @@ import {
     extractErrorMessage,
     isHttpError,
     normalizeUnknownError,
-} from '../../../src/index.js';
+} from '../../../src/index';
 
 describe('isHttpError', () => {
     it('returns true for HttpError instances', () => {

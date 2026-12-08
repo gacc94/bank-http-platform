@@ -1,5 +1,5 @@
-import { isHttpError, normalizeUnknownError, type HttpError } from '../http/errors.js';
-import { Subscribable } from '../primitives/subscribable.js';
+import { isHttpError, normalizeUnknownError, type HttpError } from '../http/errors';
+import { Subscribable } from '../primitives/subscribable';
 
 export type ResourceStatus = 'idle' | 'loading' | 'success' | 'error';
 

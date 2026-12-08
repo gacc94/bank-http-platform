@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { HttpError, executeWithRetry, isIdempotentMethod } from '../../../src/index.js';
+import { HttpError, executeWithRetry, isIdempotentMethod } from '../../../src/index';
 
 describe('isIdempotentMethod', () => {
     it('returns true for GET, PUT, and DELETE', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApiClient, createPlatformClient, isPlatformClient, type HttpTransport } from '../../../src/index.js';
+import { createApiClient, createPlatformClient, isPlatformClient, type HttpTransport } from '../../../src/index';
 
 const dummyTransport: HttpTransport = {
     send: async () => ({

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { HttpError, Mutation } from '../../../src/index.js';
+import { HttpError, Mutation } from '../../../src/index';
 
 describe('Mutation', () => {
     it('starts in idle state', () => {

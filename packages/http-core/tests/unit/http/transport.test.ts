@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { FetchTransport, type NormalizedRequest } from '../../../src/index.js';
+import { FetchTransport, type NormalizedRequest } from '../../../src/index';
 
 const createRequest = (overrides: Partial<NormalizedRequest> = {}): NormalizedRequest => ({
     method: 'GET',

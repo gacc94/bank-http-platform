@@ -1,15 +1,15 @@
-import { createApiClient } from '../http/api-client.js';
-import type { HttpError } from '../http/errors.js';
-import type { ApiClient, HttpClientConfig } from '../http/types.js';
+import { createApiClient } from '../http/api-client';
+import type { HttpError } from '../http/errors';
+import type { ApiClient, HttpClientConfig } from '../http/types';
 import {
     hashResourceKey,
     matchesResourcePrefix,
     normalizeResourceKey,
     type NormalizedResourceKey,
     type ResourceKey,
-} from './key.js';
-import { Mutation } from './mutation.js';
-import { Resource } from './resource.js';
+} from './key';
+import { Mutation } from './mutation';
+import { Resource } from './resource';
 
 interface ResourceEntry {
     readonly key: NormalizedResourceKey;

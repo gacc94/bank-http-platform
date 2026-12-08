@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildRequestUrl, normalizeRoutePath } from '../../../src/index.js';
+import { buildRequestUrl, normalizeRoutePath } from '../../../src/index';
 
 describe('normalizeRoutePath', () => {
     it('adds a leading slash and removes trailing slashes from relative paths', () => {

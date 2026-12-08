@@ -1,5 +1,5 @@
-import { HttpError, isHttpError } from './errors.js';
-import type { HttpMethod, RetryConfig } from './types.js';
+import { HttpError, isHttpError } from './errors';
+import type { HttpMethod, RetryConfig } from './types';
 
 const IDEMPOTENT_METHODS = new Set<HttpMethod>(['GET', 'PUT', 'DELETE']);
 const DEFAULT_BASE_DELAY_MS = 200;
