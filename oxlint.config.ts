@@ -41,15 +41,7 @@ export default defineConfig({
                     {
                         patterns: [
                             {
-                                group: [
-                                    '@angular/*',
-                                    'react',
-                                    'react/*',
-                                    'react-dom',
-                                    'react-dom/*',
-                                    'vue',
-                                    'vue/*',
-                                ],
+                                group: ['@angular/*', 'react', 'react/*', 'react-dom', 'react-dom/*', 'vue', 'vue/*'],
                                 message: 'The HTTP core must remain 100% framework-agnostic.',
                             },
                         ],
@@ -65,16 +57,8 @@ export default defineConfig({
                     {
                         patterns: [
                             {
-                                group: [
-                                    'react',
-                                    'react/*',
-                                    'react-dom',
-                                    'react-dom/*',
-                                    'vue',
-                                    'vue/*',
-                                ],
-                                message:
-                                    'The Angular adapter cannot depend on other UI frameworks.',
+                                group: ['react', 'react/*', 'react-dom', 'react-dom/*', 'vue', 'vue/*'],
+                                message: 'The Angular adapter cannot depend on other UI frameworks.',
                             },
                         ],
                     },

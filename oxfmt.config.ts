@@ -4,7 +4,7 @@ export default defineConfig({
     tabWidth: 4,
     singleQuote: true,
     semi: true,
-    printWidth: 100,
+    printWidth: 120,
     trailingComma: 'all',
     endOfLine: 'lf',
     sortImports: true,
