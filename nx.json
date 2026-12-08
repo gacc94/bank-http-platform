@@ -39,7 +39,7 @@
         },
         "git": {
             "commit": true,
-            "commitMessage": "chore(release): publish {version}",
+            "commitMessage": "chore(release): 🔧 publish {version}",
             "tag": true
         }
     }
