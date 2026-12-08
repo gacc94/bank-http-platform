@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
     HttpError,
+    composeErrorHandlers,
+    composeErrorMappers,
     createHttpStatusError,
     extractErrorMessage,
     isHttpError,
@@ -175,5 +177,60 @@ describe('normalizeUnknownError', () => {
         expect(normalized.retryable).toBe(false);
         expect(normalized.message).toBe('Unexpected HTTP error');
         expect(normalized.correlationId).toBe('corr-2');
+    });
+});
+
+const mapMessageToMapped = (error: HttpError): HttpError => error.with({ message: 'mapped' });
+
+describe('composeErrorMappers', () => {
+    it('returns undefined when given an empty list', () => {
+        expect(composeErrorMappers([])).toBeUndefined();
+    });
+
+    it('returns the single mapper directly without extra wrapping', () => {
+        expect(composeErrorMappers([mapMessageToMapped])).toBe(mapMessageToMapped);
+    });
+
+    it('chains multiple mappers sequentially in registration order', () => {
+        const composed = composeErrorMappers([
+            (error) => error.with({ message: `[DOMAIN] ${error.message}` }),
+            (error) => error.with({ message: `${error.message} (mapped)` }),
+        ]);
+
+        const input = new HttpError({ code: 'HTTP_SERVER_ERROR', status: 500, message: 'Failure' });
+        const result = composed?.(input);
+
+        expect(result?.message).toBe('[DOMAIN] Failure (mapped)');
+    });
+});
+
+describe('composeErrorHandlers', () => {
+    it('returns undefined when given an empty list', () => {
+        expect(composeErrorHandlers([])).toBeUndefined();
+    });
+
+    it('runs all error handlers sequentially and isolates synchronous and async failures', async () => {
+        const events: string[] = [];
+        const second = vi.fn<(error: HttpError) => Promise<void>>(async (error) => {
+            events.push(`async:${error.status}`);
+            throw new Error('async observer failure');
+        });
+        const third = vi.fn<(error: HttpError) => void>((error) => {
+            events.push(`third:${error.message}`);
+        });
+
+        const composed = composeErrorHandlers([
+            () => {
+                events.push('first');
+                throw new Error('sync observer failure');
+            },
+            second,
+            third,
+        ]);
+
+        const input = new HttpError({ code: 'HTTP_CLIENT_ERROR', status: 401, message: 'Expired' });
+        await expect(composed?.(input)).resolves.toBeUndefined();
+
+        expect(events).toEqual(['first', 'async:401', 'third:Expired']);
     });
 });

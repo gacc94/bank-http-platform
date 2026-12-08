@@ -1,6 +1,7 @@
 import { createApiClient } from '../http/api-client';
 import type { ApiClient, HttpClientConfig } from '../http/types';
 import {
+    deriveResourceKeyFromUrl,
     hashResourceKey,
     matchesResourcePrefix,
     normalizeResourceKey,
@@ -14,6 +15,12 @@ interface ResourceEntry {
     readonly key: NormalizedResourceKey;
     readonly resource: Resource<unknown>;
 }
+
+export type PlatformResourceFetcher<TData, TKey extends ResourceKey = ResourceKey> = (
+    http: ApiClient,
+    signal: AbortSignal,
+    key: TKey,
+) => Promise<TData>;
 
 export interface PlatformMutationOptions<TVars, TData> extends MutationCallbacks<TVars, TData> {
     /**
@@ -49,18 +56,53 @@ export class PlatformClient {
     }
 
     /**
-     * Retrieves or creates the shared `Resource` for a given route/tuple key.
-     * Multiple components subscribing to the same key share cache and in-flight
-     * request deduplication automatically.
+     * Shorthand `GET` resource: derives a collision-free cache key from `url`
+     * (preserving query parameters and origin while keeping the path as prefix
+     * segment `0`) and unwraps `response.data`.
      */
-    resource<TData>(
-        key: ResourceKey,
-        fetcher: (http: ApiClient, signal: AbortSignal) => Promise<TData>,
+    resource<TData>(url: string): Resource<TData>;
+    /**
+     * Retrieves or creates the shared `Resource` for a given route or tuple key
+     * with a custom fetcher. Passes a stable, isolated snapshot of `key` as the
+     * 3rd argument so the cache key remains the single source of truth even if
+     * caller-owned filter objects mutate later.
+     */
+    resource<TData, TKey extends ResourceKey = ResourceKey>(
+        key: TKey,
+        fetcher: PlatformResourceFetcher<TData, TKey>,
+    ): Resource<TData>;
+    resource<TData, TKey extends ResourceKey = ResourceKey>(
+        key: TKey,
+        fetcher?: PlatformResourceFetcher<TData, TKey>,
     ): Resource<TData> {
-        const normalizedKey = normalizeResourceKey(key);
-        const hash = hashResourceKey(normalizedKey);
-        const boundFetcher = (signal: AbortSignal) => fetcher(this.http, signal);
+        let normalizedKey: NormalizedResourceKey;
+        let boundFetcher: (signal: AbortSignal) => Promise<TData>;
 
+        if (fetcher) {
+            normalizedKey = normalizeResourceKey(key);
+            // Snapshot independently from `normalizedKey` so a fetcher mutating
+            // its 3rd argument can never corrupt the cache entry's stored key.
+            const fetcherKey = (typeof key === 'string' ? key : normalizeResourceKey(key)) as TKey;
+            boundFetcher = (signal: AbortSignal) => fetcher(this.http, signal, fetcherKey);
+        } else if (typeof key === 'string') {
+            if (key.trim().length === 0) {
+                throw new TypeError(
+                    'PlatformClient.resource() requires a non-empty URL string when no fetcher is provided.',
+                );
+            }
+            const url = key;
+            normalizedKey = normalizeResourceKey(deriveResourceKeyFromUrl(url));
+            boundFetcher = async (signal: AbortSignal) => {
+                const response = await this.http.get<TData>(url, { signal });
+                return response.data;
+            };
+        } else {
+            throw new TypeError(
+                'PlatformClient.resource() requires a fetcher function when using a tuple ResourceKey.',
+            );
+        }
+
+        const hash = hashResourceKey(normalizedKey);
         const existing = this.resources.get(hash);
         if (existing) {
             const typed = existing.resource as Resource<TData>;

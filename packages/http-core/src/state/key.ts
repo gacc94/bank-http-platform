@@ -32,6 +32,37 @@ export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
 }
 
 /**
+ * Derives a collision-free `ResourceKey` from a full or relative URL string.
+ * Preserves query parameters via `URLSearchParams` (and origin for absolute URLs)
+ * while keeping the canonical pathname as segment `0` so prefix invalidation
+ * (e.g. `invalidate('/accounts')`) still refreshes `/accounts?status=active`.
+ */
+export function deriveResourceKeyFromUrl(url: string): ResourceKey {
+    const trimmed = url.trim();
+    if (/^https?:\/\//i.test(trimmed)) {
+        try {
+            const parsed = new URL(trimmed);
+            return parsed.search.length > 1
+                ? [parsed.pathname, parsed.origin, parsed.searchParams]
+                : [parsed.pathname, parsed.origin];
+        } catch {
+            return trimmed;
+        }
+    }
+
+    const hashIndex = trimmed.indexOf('#');
+    const withoutHash = hashIndex >= 0 ? trimmed.slice(0, hashIndex) : trimmed;
+    const queryIndex = withoutHash.indexOf('?');
+    if (queryIndex >= 0) {
+        const pathPart = withoutHash.slice(0, queryIndex);
+        const queryPart = withoutHash.slice(queryIndex + 1);
+        return queryPart.length > 0 ? [pathPart, new URLSearchParams(queryPart)] : pathPart;
+    }
+
+    return withoutHash;
+}
+
+/**
  * Deterministic key serializer that recursively sorts plain object keys.
  * Ensures `['/movements', { a: 1, b: 2 }]` and `['/movements', { b: 2, a: 1 }]`
  * resolve to the exact same cache entry instead of missing on key order.

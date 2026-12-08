@@ -1,5 +1,5 @@
 import type { QueryParams, QueryParamValue } from '../utils/url';
-import type { HttpError } from './errors';
+import type { HttpError, HttpErrorHandler, HttpErrorMapper } from './errors';
 import type { InterceptorManager } from './interceptors';
 import type { LoadingManager } from './loading-manager';
 
@@ -117,9 +117,9 @@ export interface HttpClientConfig {
      * Hook to translate normalized `HttpError` instances into domain-specific
      * banking error messages or structures before they reach consumers.
      */
-    errorMapper?: (error: HttpError) => HttpError;
+    errorMapper?: HttpErrorMapper;
     /** Global side-effect observer for centralized logging, telemetry, or 401 redirects. */
-    onError?: (error: HttpError) => void | Promise<void>;
+    onError?: HttpErrorHandler;
     /** Optional factory for request correlation IDs (defaults to `crypto.randomUUID`). */
     correlationIdFactory?: () => string;
 }

@@ -6,6 +6,8 @@ import {
     isPlatformClient,
     type HttpTransport,
     type MutationCallbackPhase,
+    type NormalizedRequest,
+    type RawResponse,
 } from '../../../src/index';
 
 const dummyTransport: HttpTransport = {
@@ -192,5 +194,67 @@ describe('PlatformClient resource cache & invalidation', () => {
         expect(accounts.getSnapshot().status).toBe('idle');
         expect(accounts.getSnapshot().data).toBeUndefined();
         expect(client.resource('/accounts', async () => ['acc-2'])).not.toBe(accounts);
+    });
+
+    it('supports shorthand URL resources with distinct query strings and prefix invalidation', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: req.url,
+        }));
+        const client = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
+
+        const active = client.resource<string>('/accounts?status=active');
+        const blocked = client.resource<string>('/accounts?status=blocked');
+        const unsubActive = active.subscribe(() => {});
+        const unsubBlocked = blocked.subscribe(() => {});
+
+        await Promise.all([active.fetch(), blocked.fetch()]);
+        expect(active.getSnapshot().data).toBe('http://bank.local/api/accounts?status=active');
+        expect(blocked.getSnapshot().data).toBe('http://bank.local/api/accounts?status=blocked');
+        expect(send).toHaveBeenCalledTimes(2);
+
+        await client.invalidate('/accounts');
+        expect(send).toHaveBeenCalledTimes(4);
+
+        unsubActive();
+        unsubBlocked();
+    });
+
+    it('passes an isolated key snapshot to custom fetchers so caller or fetcher mutations never corrupt cache identity', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: req.url,
+        }));
+        const client = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
+        const filter = { status: 'active' };
+
+        const resource = client.resource(['/accounts', filter] as const, async (http, signal, [url, params]) => {
+            const response = await http.get<string>(url, { params, signal });
+            return response.data;
+        });
+        const unsub = resource.subscribe(() => {});
+
+        await resource.fetch();
+        expect(resource.getSnapshot().data).toBe('http://bank.local/api/accounts?status=active');
+
+        filter.status = 'mutated';
+        await resource.refetch();
+        expect(resource.getSnapshot().data).toBe('http://bank.local/api/accounts?status=active');
+
+        await client.invalidate(['/accounts', { status: 'active' }]);
+        expect(send).toHaveBeenCalledTimes(3);
+
+        unsub();
+    });
+
+    it('rejects empty shorthand URLs or tuple keys missing a fetcher with TypeError', () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+
+        expect(() => client.resource('   ')).toThrow(TypeError);
+        expect(() => client.resource(['/accounts'] as unknown as string)).toThrow(TypeError);
     });
 });

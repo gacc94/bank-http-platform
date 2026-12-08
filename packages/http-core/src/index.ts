@@ -9,11 +9,15 @@ export { buildRequestUrl, normalizeRoutePath } from './utils/url';
 export { createApiClient } from './http/api-client';
 export {
     HttpError,
+    composeErrorHandlers,
+    composeErrorMappers,
     createHttpStatusError,
     extractErrorMessage,
     isHttpError,
     normalizeUnknownError,
     type HttpErrorCode,
+    type HttpErrorHandler,
+    type HttpErrorMapper,
     type HttpErrorOptions,
 } from './http/errors';
 export { InterceptorManager, runInterceptorPipeline } from './http/interceptors';
@@ -38,6 +42,7 @@ export type {
 
 // State layer
 export {
+    deriveResourceKeyFromUrl,
     hashResourceKey,
     matchesResourcePrefix,
     normalizeResourceKey,
@@ -57,5 +62,12 @@ export {
     createPlatformClient,
     isPlatformClient,
     type PlatformMutationOptions,
+    type PlatformResourceFetcher,
 } from './state/platform-client';
-export { Resource, type ResourceFetcher, type ResourceState, type ResourceStatus } from './state/resource';
+export {
+    IDLE_RESOURCE_STATE,
+    Resource,
+    type ResourceFetcher,
+    type ResourceState,
+    type ResourceStatus,
+} from './state/resource';

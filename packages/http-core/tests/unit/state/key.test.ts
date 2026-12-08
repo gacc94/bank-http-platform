@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { hashResourceKey, matchesResourcePrefix, normalizeResourceKey } from '../../../src/index';
+import {
+    deriveResourceKeyFromUrl,
+    hashResourceKey,
+    matchesResourcePrefix,
+    normalizeResourceKey,
+} from '../../../src/index';
 
 describe('normalizeResourceKey', () => {
     it('normalizes string routes into single-element tuples with canonical leading slash', () => {
@@ -218,5 +223,37 @@ describe('matchesResourcePrefix', () => {
         const candidate = normalizeResourceKey('/movements');
         expect(matchesResourcePrefix(candidate, [])).toBe(false);
         expect(matchesResourcePrefix(candidate, ['/movements', 'extra'])).toBe(false);
+    });
+});
+
+describe('deriveResourceKeyFromUrl', () => {
+    it('keeps plain relative paths as string keys and strips empty query/hash suffixes', () => {
+        expect(deriveResourceKeyFromUrl('/accounts')).toBe('/accounts');
+        expect(deriveResourceKeyFromUrl('/accounts?')).toBe('/accounts');
+        expect(deriveResourceKeyFromUrl('/accounts#summary')).toBe('/accounts');
+    });
+
+    it('preserves query strings via URLSearchParams so distinct filters never collide', () => {
+        const activeHash = hashResourceKey(deriveResourceKeyFromUrl('/accounts?status=active'));
+        const blockedHash = hashResourceKey(deriveResourceKeyFromUrl('/accounts?status=blocked'));
+        const reorderedHash = hashResourceKey(deriveResourceKeyFromUrl('/accounts?page=1&status=active#top'));
+        const sameParamsHash = hashResourceKey(deriveResourceKeyFromUrl('/accounts?status=active&page=1'));
+
+        expect(activeHash).not.toBe(blockedHash);
+        expect(reorderedHash).toBe(sameParamsHash);
+    });
+
+    it('preserves origin and query parameters for absolute URLs without cross-origin collisions', () => {
+        const originA = deriveResourceKeyFromUrl('https://a.bank.local/accounts?status=active');
+        const originB = deriveResourceKeyFromUrl('https://b.bank.local/accounts?status=active');
+
+        expect(hashResourceKey(originA)).not.toBe(hashResourceKey(originB));
+        expect(matchesResourcePrefix(normalizeResourceKey(originA), normalizeResourceKey('/accounts'))).toBe(true);
+    });
+
+    it('keeps the canonical path as segment 0 so prefix invalidation refreshes filtered URLs', () => {
+        const derived = deriveResourceKeyFromUrl('/accounts?status=active');
+
+        expect(matchesResourcePrefix(normalizeResourceKey(derived), normalizeResourceKey('/accounts'))).toBe(true);
     });
 });

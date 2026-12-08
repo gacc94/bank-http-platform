@@ -17,7 +17,7 @@ export interface ResourceState<TData> {
 
 export type ResourceFetcher<TData> = (signal: AbortSignal) => Promise<TData>;
 
-const INITIAL_STATE: ResourceState<never> = Object.freeze({
+export const IDLE_RESOURCE_STATE: ResourceState<never> = Object.freeze({
     status: 'idle',
     data: undefined,
     error: undefined,
@@ -34,7 +34,7 @@ const INITIAL_STATE: ResourceState<never> = Object.freeze({
  * to avoid runtime overhead on large collections).
  */
 export class Resource<TData> extends Subscribable {
-    private state: ResourceState<TData> = INITIAL_STATE;
+    private state: ResourceState<TData> = IDLE_RESOURCE_STATE;
     private fetcher: ResourceFetcher<TData>;
     private inflight: Promise<TData | undefined> | undefined;
     private activeController: AbortController | undefined;
@@ -183,7 +183,7 @@ export class Resource<TData> extends Subscribable {
         this.activeController?.abort();
         this.activeController = undefined;
         this.inflight = undefined;
-        this.commit(INITIAL_STATE);
+        this.commit(IDLE_RESOURCE_STATE);
     }
 
     private commit(next: ResourceState<TData>): void {

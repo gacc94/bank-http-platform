@@ -111,6 +111,53 @@ export function createHttpStatusError(raw: RawResponse, correlationId: string): 
     });
 }
 
+export type HttpErrorMapper = (error: HttpError) => HttpError;
+
+export type HttpErrorHandler = (error: HttpError) => void | Promise<void>;
+
+/**
+ * Composes multiple domain error mappers in registration order into a single
+ * pipeline function. Returns `undefined` when given an empty list.
+ */
+export function composeErrorMappers(mappers: readonly HttpErrorMapper[]): HttpErrorMapper | undefined {
+    if (mappers.length === 0) {
+        return undefined;
+    }
+    if (mappers.length === 1) {
+        return mappers[0];
+    }
+    const pipeline = [...mappers];
+    return (initialError: HttpError): HttpError => {
+        let current = initialError;
+        for (const mapper of pipeline) {
+            current = mapper(current);
+        }
+        return current;
+    };
+}
+
+/**
+ * Composes multiple side-effect error observers sequentially with isolated
+ * error boundaries so a failing observer never prevents sibling handlers from
+ * running. Returns `undefined` when given an empty list.
+ */
+export function composeErrorHandlers(handlers: readonly HttpErrorHandler[]): HttpErrorHandler | undefined {
+    if (handlers.length === 0) {
+        return undefined;
+    }
+    const pipeline = [...handlers];
+    return async (error: HttpError): Promise<void> => {
+        for (const handler of pipeline) {
+            try {
+                await handler(error);
+            } catch {
+                // Isolate individual error handlers so one broken observer
+                // cannot prevent sibling handlers from running.
+            }
+        }
+    };
+}
+
 export function normalizeUnknownError(error: unknown, correlationId?: string): HttpError {
     if (isHttpError(error)) {
         if (!error.correlationId && correlationId) {
