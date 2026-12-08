@@ -109,6 +109,30 @@ describe('provideHttpPlatform & DI tokens', () => {
         );
     });
 
+    it('allows using injectApiClient() standalone for all REST verbs without touching the resource cache', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: req.method === 'DELETE' ? 204 : 200,
+            ok: true,
+            headers: new Headers(),
+            data: req.method === 'DELETE' ? null : { method: req.method },
+        }));
+
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+
+        const api = TestBed.runInInjectionContext(() => injectApiClient());
+        const getRes = await api.get<{ method: string }>('/accounts');
+        const postRes = await api.post<{ method: string }>('/movements', { amount: 100 });
+        const putRes = await api.put<{ method: string }>('/accounts/1', { alias: 'Ahorros' });
+        const delRes = await api.delete('/movements/1');
+
+        expect(getRes.data.method).toBe('GET');
+        expect(postRes.data.method).toBe('POST');
+        expect(putRes.data.method).toBe('PUT');
+        expect(delRes.status).toBe(204);
+    });
+
     it('enforces injection context when injectPlatformClient is called outside DI without an explicit injector', () => {
         expect(() => injectPlatformClient()).toThrow(/NG0203|injection context/i);
     });

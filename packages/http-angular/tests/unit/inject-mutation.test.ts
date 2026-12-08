@@ -3,21 +3,18 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-    injectHttpDelete,
-    injectHttpGet,
-    injectHttpPost,
-    injectHttpPut,
     injectMutation,
+    injectResource,
     provideHttpPlatform,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
 } from '../../src/index';
 
-const flushMicrotasks = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const flushAsync = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('injectMutation & REST mutation helpers', () => {
-    it('executes injectHttpPost and automatically invalidates observed GET resources', async () => {
+describe('injectMutation', () => {
+    it('executes mutateAsync() and automatically invalidates observed resources', async () => {
         const movements = [{ id: 'mov-1', amount: 100 }];
         const transport: HttpTransport = {
             send: vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => {
@@ -35,16 +32,25 @@ describe('injectMutation & REST mutation helpers', () => {
         });
 
         const list = TestBed.runInInjectionContext(() =>
-            injectHttpGet<Array<{ id: string; amount: number }>>('/movements'),
+            injectResource('/movements', async (http, abortSignal) => {
+                const res = await http.get<Array<{ id: string; amount: number }>>('/movements', {
+                    signal: abortSignal,
+                });
+                return res.data;
+            }),
         );
         const createMovement = TestBed.runInInjectionContext(() =>
-            injectHttpPost<{ id: string; amount: number }, { amount: number }>('/movements', {
-                invalidates: ['/movements'],
-            }),
+            injectMutation<{ amount: number }, { id: string; amount: number }>(
+                async (http, payload) => {
+                    const res = await http.post<{ id: string; amount: number }>('/movements', payload);
+                    return res.data;
+                },
+                { invalidates: ['/movements'] },
+            ),
         );
 
         TestBed.tick();
-        await flushMicrotasks();
+        await flushAsync();
         expect(list.data()).toHaveLength(1);
 
         const created = await createMovement.mutateAsync({ amount: 250 });
@@ -55,45 +61,7 @@ describe('injectMutation & REST mutation helpers', () => {
         expect(list.data()).toHaveLength(2);
     });
 
-    it('supports PUT and dynamic URL DELETE mutations', async () => {
-        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
-            status: req.method === 'DELETE' ? 204 : 200,
-            ok: true,
-            headers: new Headers(),
-            data: req.method === 'DELETE' ? null : { updated: true },
-        }));
-
-        TestBed.configureTestingModule({
-            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
-        });
-
-        const updateAccount = TestBed.runInInjectionContext(() =>
-            injectHttpPut<{ updated: boolean }, { id: string; alias: string }>((body) => `/accounts/${body.id}`),
-        );
-        const deleteMovement = TestBed.runInInjectionContext(() =>
-            injectHttpDelete<null, string>((id) => `/movements/${id}`),
-        );
-
-        await updateAccount.mutateAsync({ id: 'acc-1', alias: 'Ahorros' });
-        await deleteMovement.mutateAsync('mov-9');
-
-        expect(send).toHaveBeenNthCalledWith(
-            1,
-            expect.objectContaining({
-                method: 'PUT',
-                url: 'http://bank.local/api/accounts/acc-1',
-            }),
-        );
-        expect(send).toHaveBeenNthCalledWith(
-            2,
-            expect.objectContaining({
-                method: 'DELETE',
-                url: 'http://bank.local/api/movements/mov-9',
-            }),
-        );
-    });
-
-    it('captures errors in error() Signal safely without unhandled rejections on mutate()', async () => {
+    it('captures errors in error() Signal safely without unhandled rejections on mutate() and resets cleanly', async () => {
         const transport: HttpTransport = {
             send: async () => ({
                 status: 400,
@@ -108,11 +76,14 @@ describe('injectMutation & REST mutation helpers', () => {
         });
 
         const createMovement = TestBed.runInInjectionContext(() =>
-            injectHttpPost<unknown, { amount: number }>('/movements'),
+            injectMutation<{ amount: number }, unknown>(async (http, payload) => {
+                const res = await http.post('/movements', payload);
+                return res.data;
+            }),
         );
 
         createMovement.mutate({ amount: -10 });
-        await flushMicrotasks();
+        await flushAsync();
 
         expect(createMovement.isError()).toBe(true);
         expect(createMovement.error()?.status).toBe(400);
@@ -123,7 +94,7 @@ describe('injectMutation & REST mutation helpers', () => {
         expect(createMovement.error()).toBeUndefined();
     });
 
-    it('supports custom injectMutation callbacks and cleans up subscription on injector destroy', async () => {
+    it('cleans up subscription on injector destroy so stale completions do not update destroyed state', async () => {
         let resolveWrite: ((value: RawResponse) => void) | undefined;
         const transport: HttpTransport = {
             send: () =>
@@ -152,7 +123,6 @@ describe('injectMutation & REST mutation helpers', () => {
         resolveWrite?.({ status: 201, ok: true, headers: new Headers(), data: { id: 'mov-500' } });
         await pending;
 
-        // Destroyed scope's signal should not have received the stale post-destroy success transition.
         expect(submit.status()).toBe('loading');
     });
 });

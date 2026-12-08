@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
     HttpError,
-    injectHttpGet,
     injectResource,
     provideHttpPlatform,
     type HttpTransport,
@@ -12,10 +11,18 @@ import {
     type RawResponse,
 } from '../../src/index';
 
-const flushMicrotasks = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const flushAsync = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('injectHttpGet & injectResource', () => {
-    it('fetches a static GET endpoint automatically and exposes reactive Signals', async () => {
+const fetchAccountsList = async (
+    http: { get: <T>(path: string, options?: { signal?: AbortSignal }) => Promise<{ data: T }> },
+    abortSignal: AbortSignal,
+): Promise<string[]> => {
+    const res = await http.get<string[]>('/accounts', { signal: abortSignal });
+    return res.data;
+};
+
+describe('injectResource', () => {
+    it('fetches a static resource key automatically and exposes reactive Signals', async () => {
         const transport: HttpTransport = {
             send: vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
                 status: 200,
@@ -30,11 +37,14 @@ describe('injectHttpGet & injectResource', () => {
         });
 
         const accounts = TestBed.runInInjectionContext(() =>
-            injectHttpGet<Array<{ id: string; alias: string }>>('/accounts'),
+            injectResource('/accounts', async (http, abortSignal) => {
+                const res = await http.get<Array<{ id: string; alias: string }>>('/accounts', { signal: abortSignal });
+                return res.data;
+            }),
         );
 
         TestBed.tick();
-        await flushMicrotasks();
+        await flushAsync();
 
         expect(accounts.status()).toBe('success');
         expect(accounts.isSuccess()).toBe(true);
@@ -42,7 +52,7 @@ describe('injectHttpGet & injectResource', () => {
         expect(accounts.data()).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
     });
 
-    it('reacts to Signal URL changes and aborts the previous unshared in-flight request', async () => {
+    it('reacts to Signal key changes and aborts the previous unshared in-flight request', async () => {
         const capturedSignals: AbortSignal[] = [];
         const resolvers: Array<(res: RawResponse) => void> = [];
 
@@ -66,7 +76,13 @@ describe('injectHttpGet & injectResource', () => {
 
         const accountId = signal('acc-1');
         const detail = TestBed.runInInjectionContext(() =>
-            injectHttpGet<{ id: string }>(() => `/accounts/${accountId()}`),
+            injectResource(
+                () => `/accounts/${accountId()}`,
+                async (http, abortSignal) => {
+                    const res = await http.get<{ id: string }>(`/accounts/${accountId()}`, { signal: abortSignal });
+                    return res.data;
+                },
+            ),
         );
 
         TestBed.tick();
@@ -80,7 +96,7 @@ describe('injectHttpGet & injectResource', () => {
         expect(capturedSignals).toHaveLength(2);
 
         resolvers[1]?.({ status: 200, ok: true, headers: new Headers(), data: { id: 'acc-2' } });
-        await flushMicrotasks();
+        await flushAsync();
 
         expect(detail.status()).toBe('success');
         expect(detail.data()).toEqual({ id: 'acc-2' });
@@ -107,21 +123,54 @@ describe('injectHttpGet & injectResource', () => {
         const firstScope = createEnvironmentInjector([], parentInjector);
         const secondScope = createEnvironmentInjector([], parentInjector);
 
-        runInInjectionContext(firstScope, () => injectHttpGet<string[]>('/accounts'));
-        const secondAccounts = runInInjectionContext(secondScope, () => injectHttpGet<string[]>('/accounts'));
+        runInInjectionContext(firstScope, () => injectResource('/accounts', fetchAccountsList));
+        const secondAccounts = runInInjectionContext(secondScope, () => injectResource('/accounts', fetchAccountsList));
         TestBed.tick();
 
         firstScope.destroy();
         expect(capturedSignal?.aborted).toBe(false);
 
         resolveFetch?.({ status: 200, ok: true, headers: new Headers(), data: ['acc-1'] });
-        await flushMicrotasks();
+        await flushAsync();
 
         expect(secondAccounts.data()).toEqual(['acc-1']);
         secondScope.destroy();
     });
 
-    it('skips fetching and stays idle when urlOrFn returns null/undefined or enabled() is false', async () => {
+    it('shares one cached Resource for tuple keys with equivalent filter objects regardless of key order', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: ['mov-1'],
+        });
+
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+
+        const first = TestBed.runInInjectionContext(() =>
+            injectResource(['/movements', { a: 1, b: 2 }], async (http, abortSignal) => {
+                const res = await http.get<string[]>('/movements', { params: { a: 1, b: 2 }, signal: abortSignal });
+                return res.data;
+            }),
+        );
+        const second = TestBed.runInInjectionContext(() =>
+            injectResource(['/movements', { b: 2, a: 1 }], async (http, abortSignal) => {
+                const res = await http.get<string[]>('/movements', { params: { b: 2, a: 1 }, signal: abortSignal });
+                return res.data;
+            }),
+        );
+
+        TestBed.tick();
+        await flushAsync();
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(first.data()).toEqual(['mov-1']);
+        expect(second.data()).toEqual(['mov-1']);
+    });
+
+    it('skips fetching and stays idle when keyOrFn returns null/undefined or enabled() is false', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 200,
             ok: true,
@@ -136,9 +185,14 @@ describe('injectHttpGet & injectResource', () => {
         const selectedId = signal<string | null>(null);
         const enabled = signal(false);
         const detail = TestBed.runInInjectionContext(() =>
-            injectHttpGet<{ id: string }>(() => (selectedId() ? `/accounts/${selectedId()}` : null), {
-                enabled: () => enabled(),
-            }),
+            injectResource(
+                () => (selectedId() ? `/accounts/${selectedId()}` : null),
+                async (http, abortSignal) => {
+                    const res = await http.get<{ id: string }>(`/accounts/${selectedId()}`, { signal: abortSignal });
+                    return res.data;
+                },
+                { enabled: () => enabled() },
+            ),
         );
 
         TestBed.tick();
@@ -151,40 +205,10 @@ describe('injectHttpGet & injectResource', () => {
 
         enabled.set(true);
         TestBed.tick();
-        await flushMicrotasks();
+        await flushAsync();
 
         expect(send).toHaveBeenCalledTimes(1);
         expect(detail.data()).toEqual({ id: 'acc-1' });
-    });
-
-    it('derives distinct cache keys automatically for reactive query params', async () => {
-        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
-            status: 200,
-            ok: true,
-            headers: new Headers(),
-            data: req.url,
-        }));
-
-        TestBed.configureTestingModule({
-            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
-        });
-
-        const type = signal<'DEBIT' | 'CREDIT'>('DEBIT');
-        const movements = TestBed.runInInjectionContext(() =>
-            injectHttpGet<string>('/movements', {
-                params: () => ({ type: type() }),
-            }),
-        );
-
-        TestBed.tick();
-        await flushMicrotasks();
-        expect(movements.data()).toBe('http://bank.local/api/movements?type=DEBIT');
-
-        type.set('CREDIT');
-        TestBed.tick();
-        await flushMicrotasks();
-        expect(movements.data()).toBe('http://bank.local/api/movements?type=CREDIT');
-        expect(send).toHaveBeenCalledTimes(2);
     });
 
     it('forces a fresh network request on reload() and surfaces normalized HttpError on failure', async () => {
@@ -203,10 +227,15 @@ describe('injectHttpGet & injectResource', () => {
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
 
-        const resource = TestBed.runInInjectionContext(() => injectHttpGet<{ ok: boolean }>('/accounts'));
+        const resource = TestBed.runInInjectionContext(() =>
+            injectResource('/accounts', async (http, abortSignal) => {
+                const res = await http.get<{ ok: boolean }>('/accounts', { signal: abortSignal });
+                return res.data;
+            }),
+        );
 
         TestBed.tick();
-        await flushMicrotasks();
+        await flushAsync();
         expect(resource.isError()).toBe(true);
         expect(resource.error()?.message).toBe('Temporary error');
 
@@ -214,35 +243,5 @@ describe('injectHttpGet & injectResource', () => {
         expect(resource.isSuccess()).toBe(true);
         expect(resource.error()).toBeUndefined();
         expect(resource.data()).toEqual({ ok: true });
-    });
-
-    it('supports custom keys and fetchers via injectResource', async () => {
-        TestBed.configureTestingModule({
-            providers: [
-                provideHttpPlatform({
-                    baseUrl: 'http://bank.local/api',
-                    transport: {
-                        send: async () => ({
-                            status: 200,
-                            ok: true,
-                            headers: new Headers(),
-                            data: { total: 4 },
-                        }),
-                    },
-                }),
-            ],
-        });
-
-        const summary = TestBed.runInInjectionContext(() =>
-            injectResource(['/accounts', { summary: true }], async (http, abortSignal) => {
-                const res = await http.get<{ total: number }>('/accounts', { signal: abortSignal });
-                return res.data.total;
-            }),
-        );
-
-        TestBed.tick();
-        await flushMicrotasks();
-
-        expect(summary.data()).toBe(4);
     });
 });

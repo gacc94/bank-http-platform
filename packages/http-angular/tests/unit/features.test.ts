@@ -7,10 +7,8 @@ import {
     createPlatformClient,
     injectApiClient,
     provideHttpPlatform,
-    withCredentials,
     withErrorHandler,
     withErrorMapper,
-    withHeaders,
     withInterceptors,
     withRetry,
     type HttpTransport,
@@ -89,16 +87,17 @@ describe('provideHttpPlatform composable features', () => {
         expect(lastCall.headers['X-Scoped']).toBeUndefined();
     });
 
-    it('merges headers case-insensitively with withHeaders and applies withCredentials', async () => {
+    it('forwards base headers and credentials from HttpClientConfig cleanly', async () => {
         const transport = okTransport();
 
         TestBed.configureTestingModule({
             providers: [
-                provideHttpPlatform(
-                    { baseUrl: 'http://bank.local/api', headers: { 'X-Channel': 'legacy' }, transport },
-                    withHeaders({ 'x-channel': 'web', 'X-App': 'accounts' }),
-                    withCredentials('include'),
-                ),
+                provideHttpPlatform({
+                    baseUrl: 'http://bank.local/api',
+                    headers: { 'X-Channel': 'web' },
+                    credentials: 'include',
+                    transport,
+                }),
             ],
         });
 
@@ -108,7 +107,7 @@ describe('provideHttpPlatform composable features', () => {
         expect(transport.send).toHaveBeenCalledWith(
             expect.objectContaining({
                 credentials: 'include',
-                headers: expect.objectContaining({ 'x-channel': 'web', 'X-App': 'accounts' }),
+                headers: expect.objectContaining({ 'X-Channel': 'web' }),
             }),
         );
     });

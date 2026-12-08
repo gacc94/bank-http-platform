@@ -98,7 +98,7 @@ sequenceDiagram
     participant API as ApiClient + Interceptores
     participant TR as FetchTransport (fetch)
 
-    UI->>AD: injectHttpGet("/movements") / useHttpGet("/movements")
+    UI->>AD: injectResource("/movements", ...) / useResource("/movements", ...)
     AD->>RES: subscribe(listener) + fetchIfIdle()
     RES->>API: get("/movements", signal)
     API->>API: LoadingManager.start("/movements")
@@ -180,15 +180,15 @@ bank-http-platform/
 │   │   │   ├── unit/                       # Pruebas unitarias aisladas (MockTransport)
 │   │   │   └── integration/                # Flujos completos contra MSW (msw/node)
 │   │   └── package.json
-│   ├── http-angular/                       # @bank/http-angular (peer: @angular/core, dep: @bank/http-core)
+│   ├── http-angular/                       # @bank/http-angular (peer: @angular/core >=20, dep: @bank/http-core)
 │   │   ├── src/
 │   │   │   ├── tokens.ts                   # HTTP_PLATFORM_CLIENT, injectPlatformClient, injectApiClient
-│   │   │   ├── features.ts                 # withInterceptors, withRetry, withErrorMapper, withErrorHandler, withCredentials, withHeaders
+│   │   │   ├── features.ts                 # withInterceptors, withRetry, withErrorMapper, withErrorHandler
 │   │   │   ├── provide.ts                  # provideHttpPlatform(config | instance | factory, ...features)
-│   │   │   ├── inject-loading.ts           # injectHttpLoading, injectHttpLoadingState
-│   │   │   ├── inject-resource.ts          # injectResource, injectHttpGet (estático y reactivo con Signals)
-│   │   │   ├── inject-mutation.ts          # injectMutation, injectHttpPost, injectHttpPut, injectHttpDelete
-│   │   │   └── index.ts                    # Barrel público + re-exports curados del core
+│   │   │   ├── inject-loading.ts           # injectHttpLoading (Signal<boolean> global)
+│   │   │   ├── inject-resource.ts          # injectResource -> HttpResourceRef (effect + untracked + !hasObservers)
+│   │   │   ├── inject-mutation.ts          # injectMutation -> HttpMutationRef (mutate + mutateAsync + invalidates)
+│   │   │   └── index.ts                    # Barrel público v1 (10 primitivas + re-exports curados del core)
 │   │   ├── tests/unit/                     # Tests con Angular TestBed zoneless (Signals + DestroyRef)
 │   │   └── package.json
 │   └── http-react/                         # @bank/http-react (peer: react, dep: @bank/http-core)

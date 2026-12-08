@@ -1,18 +1,13 @@
 import { computed, DestroyRef, signal, type Injector, type Signal } from '@angular/core';
-import type {
-    ApiClient,
-    HttpError,
-    MutationState,
-    MutationStatus,
-    PlatformMutationOptions,
-    QueryParams,
-    RequestOptions,
-    RetryConfig,
-} from '@bank/http-core';
+import type { ApiClient, HttpError, MutationState, MutationStatus, PlatformMutationOptions } from '@bank/http-core';
 
 import { injectPlatformClient, resolveFromInjector } from './tokens';
 
-export interface MutationRef<TVars, TData> {
+/**
+ * Reactive Angular Signals handle returned by `injectMutation()`.
+ * Symmetrical with `HttpResourceRef`.
+ */
+export interface HttpMutationRef<TVars, TData> {
     readonly state: Signal<MutationState<TData>>;
     readonly status: Signal<MutationStatus>;
     readonly data: Signal<TData | undefined>;
@@ -28,18 +23,11 @@ export interface MutationRef<TVars, TData> {
     readonly reset: () => void;
 }
 
-export interface InjectMutationOptions<TVars, TData> extends PlatformMutationOptions<TVars, TData> {
+export interface InjectMutationOptions<TVars, TData> extends Omit<
+    PlatformMutationOptions<TVars, TData>,
+    'onCallbackError'
+> {
     injector?: Injector;
-}
-
-export interface InjectHttpMutationOptions<TVars, TData> extends InjectMutationOptions<TVars, TData> {
-    headers?: Record<string, string>;
-    params?: QueryParams;
-    timeoutMs?: number;
-    credentials?: RequestCredentials;
-    retry?: RetryConfig | false;
-    loadingKey?: string;
-    trackLoading?: boolean;
 }
 
 /**
@@ -49,7 +37,7 @@ export interface InjectHttpMutationOptions<TVars, TData> extends InjectMutationO
 export function injectMutation<TVars, TData>(
     fn: (http: ApiClient, variables: TVars) => Promise<TData>,
     options: InjectMutationOptions<TVars, TData> = {},
-): MutationRef<TVars, TData> {
+): HttpMutationRef<TVars, TData> {
     const client = injectPlatformClient({ injector: options.injector });
     const destroyRef = resolveFromInjector(DestroyRef, injectMutation, options.injector);
 
@@ -57,7 +45,6 @@ export function injectMutation<TVars, TData>(
         invalidates: options.invalidates,
         onSuccess: options.onSuccess,
         onError: options.onError,
-        onCallbackError: options.onCallbackError,
     });
 
     const stateSignal = signal<MutationState<TData>>(mutation.getSnapshot());
@@ -84,57 +71,4 @@ export function injectMutation<TVars, TData>(
         mutateAsync: (variables: TVars) => mutation.mutateAsync(variables),
         reset: () => mutation.reset(),
     };
-}
-
-function extractRequestOptions<TVars, TData>(
-    options: InjectHttpMutationOptions<TVars, TData>,
-): Omit<RequestOptions, 'body'> {
-    return {
-        headers: options.headers,
-        params: options.params,
-        timeoutMs: options.timeoutMs,
-        credentials: options.credentials,
-        retry: options.retry,
-        loadingKey: options.loadingKey,
-        trackLoading: options.trackLoading,
-    };
-}
-
-/** Ergonomic Signal-based `POST` mutation helper with automatic cache invalidation. */
-export function injectHttpPost<TData, TBody = void>(
-    urlOrFn: string | ((body: TBody) => string),
-    options: InjectHttpMutationOptions<TBody, TData> = {},
-): MutationRef<TBody, TData> {
-    const requestOptions = extractRequestOptions(options);
-    return injectMutation<TBody, TData>(async (http, body) => {
-        const url = typeof urlOrFn === 'function' ? urlOrFn(body) : urlOrFn;
-        const response = await http.post<TData, TBody>(url, body, requestOptions);
-        return response.data;
-    }, options);
-}
-
-/** Ergonomic Signal-based `PUT` mutation helper with automatic cache invalidation. */
-export function injectHttpPut<TData, TBody = void>(
-    urlOrFn: string | ((body: TBody) => string),
-    options: InjectHttpMutationOptions<TBody, TData> = {},
-): MutationRef<TBody, TData> {
-    const requestOptions = extractRequestOptions(options);
-    return injectMutation<TBody, TData>(async (http, body) => {
-        const url = typeof urlOrFn === 'function' ? urlOrFn(body) : urlOrFn;
-        const response = await http.put<TData, TBody>(url, body, requestOptions);
-        return response.data;
-    }, options);
-}
-
-/** Ergonomic Signal-based `DELETE` mutation helper with automatic cache invalidation. */
-export function injectHttpDelete<TData = void, TVars = void>(
-    urlOrFn: string | ((variables: TVars) => string),
-    options: InjectHttpMutationOptions<TVars, TData> = {},
-): MutationRef<TVars, TData> {
-    const requestOptions = extractRequestOptions(options);
-    return injectMutation<TVars, TData>(async (http, variables) => {
-        const url = typeof urlOrFn === 'function' ? urlOrFn(variables) : urlOrFn;
-        const response = await http.delete<TData>(url, requestOptions);
-        return response.data;
-    }, options);
 }

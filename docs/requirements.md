@@ -33,14 +33,13 @@ Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering
 
 ### 2.1 `@bank/http-angular`
 
-- **Dependencias**: `@bank/http-core` en `dependencies` (`workspace:*`) y `@angular/core` (`>=18`) en `peerDependencies`.
-- **Provider único**: `provideHttpPlatform(config | instance | factory)` usando `makeEnvironmentProviders` y `useFactory` (permite `inject()` dentro de la factory y es seguro para SSR).
-- **APIs reactivas basadas en Signals**:
-    - `injectHttpGet<T>(urlOrFn, options?)`: soporta URL fija o función reactiva que lee Signals (estilo `httpResource`), cancelando peticiones previas en `effect` `onCleanup` y limpiando suscripciones automáticamente al destruirse el componente.
-    - `injectHttpPost<T, B>`, `injectHttpPut<T, B>`, `injectHttpDelete<T>`: exponen `data`, `error`, `isPending`, `isSuccess`, `isError` como Signals, más `mutate()` (seguro para templates sin _Unhandled Promise Rejection_) y `mutateAsync()`.
-    - `injectHttpLoading(route?)`: retorna `Signal<boolean>` global o filtrado por ruta.
-    - `injectPlatformClient()`: acceso de bajo nivel para guards, servicios o `clear()` en logout.
-- **Zero-config por defecto**: el consumidor no debe verse obligado a definir `key` ni `loadingKey` manualmente; se derivan automáticamente de la ruta normalizada.
+- **Dependencias**: `@bank/http-core` en `dependencies` (`workspace:*`) y `@angular/core` (`>=20.0.0`) en `peerDependencies`.
+- **Provider y features**: `provideHttpPlatform(config | instance | factory, ...features)` usando `makeEnvironmentProviders` y `useFactory`, junto con `withInterceptors`, `withRetry`, `withErrorMapper` y `withErrorHandler` (ejecutados en `runInInjectionContext`).
+- **APIs reactivas basadas en Signals (superficie v1 minimalista)**:
+    - `injectResource<T>(keyOrFn, fetcher, options?)` → `HttpResourceRef<T>`: soporta clave fija o función reactiva de Signals, cancelando peticiones previas en `effect` `onCleanup` solo cuando `!resource.hasObservers`.
+    - `injectMutation<TVars, TData>(fn, options?)` → `HttpMutationRef<TVars, TData>`: expone `data`, `error`, `isPending`, `isSuccess`, `isError`, `mutate()`, `mutateAsync()` y `reset()` con invalidación automática.
+    - `injectHttpLoading()`: retorna `Signal<boolean>` global conectado a `LoadingManager`.
+    - `injectPlatformClient()` e `injectApiClient()`: acceso de bajo nivel para `clear()` en logout o coexistencia solo-HTTP con RxJS / librerías externas.
 
 ### 2.2 `@bank/http-react`
 

@@ -7,55 +7,54 @@
 
 Aunque `@bank/http-core` resuelve el consumo REST, los interceptores, la resiliencia, el manejo centralizado de errores y el estado observable (`Subscribable`) sin depender de ningún framework, un equipo de producto Angular no debería escribir manualmente `InjectionToken`, suscripciones imperativas ni limpieza en `DestroyRef` en cada componente.
 
-Al diseñar `@bank/http-angular` debemos responder a cuatro necesidades concretas del ecosistema Angular moderno (v18–v22+, _standalone_ y _zoneless_):
+Al diseñar `@bank/http-angular` debemos responder a cuatro necesidades concretas del ecosistema Angular moderno (**v20+**, _standalone_ y _zoneless_):
 
 1. **Integración nativa con DI y SSR:** una instancia aislada por aplicación/solicitud SSR, configurable en `app.config.ts` sin singletons globales.
-2. **Reactividad idiomática basada en Signals:** lecturas reactivas que reaccionan automáticamente a cambios de `input()`/`signal()` (estilo `httpResource`), mutaciones seguras desde templates y señales de carga global/por ruta.
+2. **Reactividad idiomática basada en Signals:** lecturas reactivas que reaccionan automáticamente a cambios de `input()`/`signal()`, mutaciones seguras desde templates y señal global de carga.
 3. **Uso seguro de `inject()` en hooks asíncronos:** interceptores y manejadores globales de error en Angular suelen inyectar servicios (`AuthService`, `Router`, `ToastService`) en tiempo de ejecución.
-4. **Adopción progresiva y empaquetado liviano:** compatibilidad con Angular 18+ sin forzar `NgModule`, `Zone.js` ni `RxJS`, y capacidad de coexistir con aplicaciones que ya usan otra solución de estado.
+4. **Superficie pública minimalista y evolución controlada:** cada export de v1 es una promesa de compatibilidad SemVer; conviene exponer una API pequeña y cohesiva que además permita coexistir con librerías externas vía `injectApiClient()`.
 
 ## Decisión
 
-### 1. API 100% funcional (`provideHttpPlatform` + features `with*` + funciones `inject*`)
+### 1. Superficie pública v1 acotada y sin colisiones con `@angular/core`
 
-- **Proveedor de entorno:** `provideHttpPlatform(input?, ...features)` construido con `makeEnvironmentProviders` y `useFactory`, aceptando:
-    - `HttpClientConfig` declarativo,
-    - una instancia preconstruida de `PlatformClient`, o
-    - una factory `() => HttpClientConfig | PlatformClient` (permite llamar `inject()` dentro de la factory).
-- **Features componibles (`with*`):** `withInterceptors`, `withRetry`, `withErrorMapper`, `withErrorHandler`, `withCredentials` y `withHeaders`, siguiendo las convenciones de `provideHttpClient` / `provideRouter`.
-- **Fail-fast ante configuración incompatible:** pasar features solo de construcción (`withRetry`, `withErrorMapper`, `withErrorHandler`, `withCredentials`, `withHeaders`) junto a una instancia ya creada de `PlatformClient` lanza un error explícito en lugar de ignorarlas silenciosamente; `withInterceptors` sí se registra dinámicamente en ambos casos.
-- **Limpieza automática de ciclo de vida:** cuando `provideHttpPlatform` crea la instancia de `PlatformClient`, registra `DestroyRef.onDestroy(() => client.clear())` en el `EnvironmentInjector` para abortar peticiones activas y purgar caché al destruir la app o finalizar una solicitud SSR.
+`@bank/http-angular` v1 expone únicamente **10 primitivas funcionales** (más el token `HTTP_PLATFORM_CLIENT` y re-exports curados de `@bank/http-core`):
+
+- **Configuración DI:** `provideHttpPlatform(input?, ...features)` con features exclusivamente comportamentales: `withInterceptors`, `withRetry`, `withErrorMapper` (transforma el error) y `withErrorHandler` (solo lo observa). Propiedades planas como `headers` y `credentials` viven directamente en `HttpClientConfig` para no inflar la API con features redundantes.
+- **Acceso DI:** `injectPlatformClient()` e `injectApiClient()` (vía de escape para coexistir con RxJS o librerías de caché dedicadas usando únicamente la capa HTTP estandarizada).
+- **Primitivas Signals:** `injectResource()` → `HttpResourceRef<TData>`, `injectMutation()` → `HttpMutationRef<TVars, TData>` e `injectHttpLoading()` (global).
+- **Prevención de colisiones:** los tipos de retorno se prefijan con `Http` (`HttpResourceRef` y `HttpMutationRef`) para no colisionar con `ResourceRef` de `@angular/core`.
+- **Fail-fast ante configuración incompatible:** pasar features solo de construcción (`withRetry`, `withErrorMapper`, `withErrorHandler`) junto a una instancia ya creada de `PlatformClient` lanza un error explícito en lugar de ignorarlas; `withInterceptors` sí se registra y desregistra dinámicamente.
+- **Ciclo de vida:** cuando `provideHttpPlatform` crea la instancia de `PlatformClient`, registra `DestroyRef.onDestroy(() => client.clear())` en el `EnvironmentInjector`.
 
 ### 2. Preservación del contexto de inyección (`runInInjectionContext`)
 
-Los callbacks pasados a `withInterceptors`, `withErrorMapper` y `withErrorHandler` se envuelven en `runInInjectionContext(envInjector, ...)`. Esto permite invocar `inject(...)` dentro de interceptores y manejadores globales de error incluso cuando se disparan desde eventos asíncronos o promesas, evitando errores `NG0203`.
+Los callbacks pasados a `withInterceptors`, `withErrorMapper` y `withErrorHandler` se envuelven en `runInInjectionContext(envInjector, ...)`. Esto permite invocar `inject(...)` dentro de interceptores y manejadores globales de error incluso en ejecuciones asíncronas, evitando `NG0203`.
 
-### 3. Reactividad zoneless con `effect`, `untracked` y cancelación segura por observadores
+### 3. Reactividad con `effect()`, `untracked()` y cancelación condicionada a `!hasObservers`
 
-- **`injectResource` e `injectHttpGet`:** aceptan rutas/claves estáticas o funciones reactivas que leen Signals (`() => this.id() ? \`/accounts/\${this.id()}\` : undefined`). Si la función retorna `undefined`/`null`, no se dispara petición y el recurso permanece en `idle`.
-- **Prevención de ciclos y errores `NG0600`:** la lectura del origen reactivo ocurre dentro de `effect`, mientras la suscripción a `Resource`, las escrituras al Signal local y `fetchIfIdle()` se ejecutan dentro de `untracked(...)`.
-- **Cancelación respetando caché compartida:** al cambiar la clave o destruirse el componente (`onCleanup`), el adaptador primero se desuscribe del `Resource` anterior y **solo llama `resource.cancel()` si `!resource.hasObservers`**. Así, desmontar un componente nunca aborta un `GET` que otro componente vivo sigue observando sobre la misma clave.
-- **Derivación automática de clave con `params`:** cuando `injectHttpGet` recibe `params` sin `key` manual, deriva `[url, params]` para evitar colisiones en caché entre filtros distintos sobre la misma ruta.
+- **`injectResource`:** acepta claves estáticas o funciones reactivas de Signals; retornar `null`/`undefined` o `enabled: () => false` omite la petición sin costo.
+- **Trade-off explícito (`effect()` vs `resource()` nativo de Angular):** se usa `effect()` + `untracked()` para conectar con el `Resource` compartido de `PlatformClient`, logrando **caché compartida y deduplicación entre componentes** e invalidación por prefijo (`invalidates`). El trade-off conocido es que `effect()` corre durante la detección de cambios (transición asíncrona `idle → loading`). Si se usara `resource()` nativo de Angular directamente se perdería la caché compartida entre componentes.
+- **Cancelación segura:** en `onCleanup`, el adaptador se desuscribe del `Resource` anterior y **solo llama `resource.cancel()` si `!resource.hasObservers`**, evitando que un componente destruido aborte un `GET` que otro componente vivo sigue observando.
+- **Alcance del server state mínimo:** cubre lectura compartida, deduplicación, cancelación e `invalidates` tras mutaciones. Quedan explícitamente fuera de v1 `staleTime`, GC por timers, reintentos a nivel de query y _optimistic updates_; equipos que requieran esas capacidades pueden usar `injectApiClient()` junto a una librería especializada.
 
-### 4. Mutaciones y estados de carga sobre Signals
+### 4. Compatibilidad alineada a versiones probadas (`@angular/core >= 20.0.0`)
 
-- **`injectMutation` + helpers REST (`injectHttpPost`, `injectHttpPut`, `injectHttpDelete`):** exponen Signals de solo lectura (`state`, `status`, `data`, `error`, `isPending`, `isSuccess`, `isError`), `mutate()` seguro para templates (sin _Unhandled Promise Rejection_), `mutateAsync()` para flujos imperativos y `reset()`, limpiando su suscripción en `DestroyRef`.
-- **`injectHttpLoading(key?)` e `injectHttpLoadingState()`:** exponen `Signal<boolean>` (global, por ruta/clave fija o función reactiva de Signals) y `Signal<LoadingSnapshot>` conectados a `LoadingManager` con limpieza automática en `DestroyRef`.
-- **Coexistencia (`injectApiClient` / `injectPlatformClient`):** cualquier equipo puede consumir solo el `ApiClient` estandarizado (interceptores, `HttpError`, `LoadingManager`) junto a RxJS o cualquier librería de caché existente.
+`peerDependencies` declara `"@angular/core": ">=20.0.0"` porque el adaptador utiliza el API estable de `effect()` sin `allowSignalWrites` (introducido a partir de Angular 19/20) y se verifica en CI sobre Angular 22 en modo _zoneless_.
 
-### 5. Empaquetado dual ligero con `tsdown` (sin `ng-packagr`) y compatibilidad con schematics `ng add`
+### 5. Empaquetado dual ligero con `tsdown` y compatibilidad con schematics `ng add`
 
-Debido a que `@bank/http-angular` expone únicamente funciones puras de TypeScript y tokens de DI (cero `@Component`, `@Directive` o `@Pipe` que requieran compilación parcial de templates Ivy), se empaqueta con `tsdown` (Rolldown) en formato dual ESM/CJS + `.d.ts`/`.d.cts`, declarando `@bank/http-core` en `dependencies` y `@angular/core` (`>=18.0.0`) en `peerDependencies`, validado con `publint --strict` y `attw --pack`.
+Al exponer únicamente funciones puras de TypeScript y tokens de DI (cero `@Component`, `@Directive` o `@Pipe`), se empaqueta con `tsdown` (Rolldown) en formato dual ESM/CJS + `.d.ts`/`.d.cts`, validado con `publint --strict` y `attw --pack`.
 
-Este esquema es **100% compatible con futuros schematics `ng add`**: Angular CLI exige que los schematics estén compilados en CommonJS de forma independiente, por lo que al incorporarlos basta añadir un segundo paso `tsc -p tsconfig.schematics.json` emitiendo en `dist/schematics/` con su `package.json` (`{ "type": "commonjs" }`), `collection.json` y `"schematics": "./dist/schematics/collection.json"` en `package.json`, sin cambiar el bundler de la librería.
+Este esquema es **100% compatible con futuros schematics `ng add`**: Angular CLI exige que los schematics se compilen en CommonJS de forma independiente, por lo que al incorporarlos basta añadir `tsc -p tsconfig.schematics.json` emitiendo en `dist/schematics/` con su `package.json` (`{ "type": "commonjs" }`) y `collection.json`, sin cambiar el bundler de la librería.
 
 ## Alternativas descartadas
 
-- **Envolver `HttpClient` de Angular + RxJS (`Observable`):** duplicaría el motor de transporte respecto a `@bank/http-core`, introduciría comportamientos divergentes entre Angular y React y acoplaría el contrato a RxJS.
-- **Usar `NgModule.forRoot(...)`:** obsoleto frente al modelo standalone y tree-shakeable de Angular 18+.
-- **Compilar con `ng-packagr`:** innecesario cuando la librería no declara componentes ni templates; `tsdown` unifica el toolchain del monorepo y reduce tiempos de build en CI.
+- **Envolver `HttpClient` de Angular + RxJS (`Observable`):** duplicaría el motor de transporte respecto a `@bank/http-core` y acoplaría la plataforma a RxJS.
+- **Exponer wrappers por verbo (`injectHttpGet`/`Post`/`Put`/`Delete`) y features redundantes (`withHeaders`/`withCredentials`) en v1:** aumentan la superficie de mantenimiento SemVer sin añadir capacidades que no existan ya en `injectResource`, `injectMutation` y `HttpClientConfig` (pueden añadirse de forma 100% aditiva en `1.x` si la adopción lo justifica).
+- **Compilar con `ng-packagr`:** innecesario sin componentes ni templates Ivy.
 
 ## Consecuencias
 
-- **Positivas:** DX idéntica a APIs nativas de Angular moderno, 100% compatible con aplicaciones _zoneless_ y SSR, cero lógica HTTP duplicada respecto a `@bank/http-core`, árbol de dependencias mínimo y pruebas deterministas con `TestBed` sobre Vitest.
-- **Trade-offs:** Si en el futuro `@bank/http-angular` incorporase componentes visuales propios (p. ej. un componente `<bank-error-banner>`), esos componentes deberían vivir en un paquete UI separado compilado con `ng-packagr` para mantener `@bank/http-angular` ligero y sin compilación Ivy.
+- **Positivas:** API v1 pequeña (10 piezas), sin colisiones de tipos con `@angular/core`, 100% compatible con _zoneless_ y SSR, coexistencia limpia vía `injectApiClient()`, y cero lógica HTTP duplicada respecto a `@bank/http-core`.
+- **Trade-offs:** Requiere escribir el fetcher en `injectResource`/`injectMutation` (1 línea más explícita) a cambio de menor superficie pública y mayor flexibilidad para combinar llamadas o transformar respuestas.

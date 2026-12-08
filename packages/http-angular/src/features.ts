@@ -1,19 +1,11 @@
 import { runInInjectionContext, type EnvironmentInjector } from '@angular/core';
-import {
-    mergeHeaders,
-    type HttpClientConfig,
-    type HttpError,
-    type HttpInterceptor,
-    type RetryConfig,
-} from '@bank/http-core';
+import type { HttpClientConfig, HttpError, HttpInterceptor, RetryConfig } from '@bank/http-core';
 
 export type HttpPlatformFeature =
     | { readonly kind: 'interceptors'; readonly interceptors: readonly HttpInterceptor[] }
     | { readonly kind: 'retry'; readonly retry: RetryConfig }
     | { readonly kind: 'errorMapper'; readonly mapper: (error: HttpError) => HttpError }
-    | { readonly kind: 'errorHandler'; readonly handler: (error: HttpError) => void | Promise<void> }
-    | { readonly kind: 'credentials'; readonly credentials: RequestCredentials }
-    | { readonly kind: 'headers'; readonly headers: Record<string, string> };
+    | { readonly kind: 'errorHandler'; readonly handler: (error: HttpError) => void | Promise<void> };
 
 /**
  * Registers functional HTTP interceptors executed in registration order.
@@ -30,31 +22,22 @@ export function withRetry(retry: RetryConfig): HttpPlatformFeature {
 }
 
 /**
- * Registers a domain error mapper executed inside Angular's `EnvironmentInjector`
- * context so `inject(...)` can be used when translating `HttpError` messages.
- * Multiple mappers compose in registration order.
+ * Registers a domain error mapper that transforms normalized `HttpError` instances
+ * before they reach callers (executed inside Angular's `EnvironmentInjector` so
+ * `inject(...)` works). Multiple mappers compose in registration order.
  */
 export function withErrorMapper(mapper: (error: HttpError) => HttpError): HttpPlatformFeature {
     return { kind: 'errorMapper', mapper };
 }
 
 /**
- * Registers a global error observer (logging, telemetry, 401 redirect) executed
- * inside Angular's `EnvironmentInjector` context so `inject(...)` works safely.
- * Multiple handlers execute sequentially with isolated error boundaries.
+ * Registers a global side-effect error observer (logging, telemetry, 401 redirect)
+ * without altering the thrown `HttpError`. Executed inside Angular's
+ * `EnvironmentInjector` so `inject(...)` works safely; multiple handlers run
+ * sequentially with isolated error boundaries.
  */
 export function withErrorHandler(handler: (error: HttpError) => void | Promise<void>): HttpPlatformFeature {
     return { kind: 'errorHandler', handler };
-}
-
-/** Sets default Fetch `credentials` mode (e.g. `'include'` for BFF `HttpOnly` cookie sessions). */
-export function withCredentials(credentials: RequestCredentials): HttpPlatformFeature {
-    return { kind: 'credentials', credentials };
-}
-
-/** Merges default HTTP headers case-insensitively across configuration and features. */
-export function withHeaders(headers: Record<string, string>): HttpPlatformFeature {
-    return { kind: 'headers', headers: { ...headers } };
 }
 
 export function bindInterceptorToInjector(
@@ -69,9 +52,7 @@ export function applyFeaturesToConfig(
     features: readonly HttpPlatformFeature[],
     envInjector: EnvironmentInjector,
 ): HttpClientConfig {
-    let headers = baseConfig.headers ? mergeHeaders(baseConfig.headers) : undefined;
     let retry = baseConfig.retry;
-    let credentials = baseConfig.credentials;
     const interceptors: HttpInterceptor[] = (baseConfig.interceptors ?? []).map((fn) =>
         bindInterceptorToInjector(fn, envInjector),
     );
@@ -97,14 +78,6 @@ export function applyFeaturesToConfig(
             }
             case 'retry': {
                 retry = feature.retry;
-                break;
-            }
-            case 'credentials': {
-                credentials = feature.credentials;
-                break;
-            }
-            case 'headers': {
-                headers = mergeHeaders(headers, feature.headers);
                 break;
             }
             case 'errorMapper': {
@@ -147,9 +120,7 @@ export function applyFeaturesToConfig(
 
     return {
         ...baseConfig,
-        headers,
         retry,
-        credentials,
         interceptors,
         errorMapper: composedErrorMapper,
         onError: composedOnError,
