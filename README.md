@@ -1,74 +1,44 @@
 # Bank HTTP Platform
 
-Monorepo de prueba técnica para **Frontend Platform Engineering**: librería reutilizable e independiente de frameworks para estandarizar el consumo de servicios REST, el manejo centralizado de errores y la gestión de estados de carga, demostrada mediante dos aplicaciones consumidoras independientes.
+![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat&logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat&logo=nodedotjs&logoColor=white)
+![pnpm](https://img.shields.io/badge/pnpm-12-F69220?style=flat&logo=pnpm&logoColor=white)
+![Angular](https://img.shields.io/badge/Angular-18%2B-DD0031?style=flat&logo=angular&logoColor=white)
+![React](https://img.shields.io/badge/React-18%2B-61DAFB?style=flat&logo=react&logoColor=black)
+![Vitest](https://img.shields.io/badge/Vitest-Testing-6E9F18?style=flat&logo=vitest&logoColor=white)
+![Oxc](https://img.shields.io/badge/Oxc-oxlint%20%2B%20oxfmt-181717?style=flat)
+![Lefthook](https://img.shields.io/badge/Lefthook-Git%20Hooks-FF1E1E?style=flat)
+![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-FE5196?style=flat&logo=conventionalcommits&logoColor=white)
 
-## Alcance del reto
+Prueba técnica de **Frontend Platform Engineering**: librería reutilizable e independiente de frameworks (`@bank/http-core`) con adaptadores delgados (`@bank/http-angular`, `@bank/http-react`) para estandarizar el consumo REST, el manejo centralizado de errores y los estados de carga en aplicaciones bancarias.
 
-| Componente                    | Responsabilidad                                                                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Librería compartida**       | Consumo HTTP (`GET`, `POST`, `PUT`, `DELETE`), respuestas tipadas, configuración extensible, manejo centralizado de errores y estados de carga. |
-| **Consumidor A: Cuentas**     | Listar cuentas, consultar detalle y visualizar estados de carga y error.                                                                        |
-| **Consumidor B: Movimientos** | Listar movimientos, consultar detalle y registrar un movimiento simulado.                                                                       |
+## Alcance
 
-## Documentación
-
-| Documento                                                                                                  | Contenido                                                                                |
-| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [docs/architecture.md](./docs/architecture.md)                                                             | Arquitectura Headless Core + Thin Adapters, diagramas Mermaid y estructura de carpetas.  |
-| [docs/requirements.md](./docs/requirements.md)                                                             | Requerimientos funcionales, técnicos, criterios de aceptación y alcance.                 |
-| [docs/adr/](./docs/adr/)                                                                                   | Decisiones arquitectónicas (ADRs): core + adapters, transporte `fetch` y versionamiento. |
-| [docs/Caso_Tecnico_Frontend_Platform_Engineering.md](./docs/Caso_Tecnico_Frontend_Platform_Engineering.md) | Enunciado original del caso técnico.                                                     |
+| Componente                    | Descripción                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Librería compartida**       | Núcleo agnóstico (`@bank/http-core`) + adaptadores finos (`@bank/http-angular`, `@bank/http-react`). |
+| **Consumidor A: Cuentas**     | App Angular que lista cuentas, consulta detalle y muestra estados de carga y error.                  |
+| **Consumidor B: Movimientos** | App React que lista movimientos, consulta detalle y registra un movimiento simulado.                 |
 
 ## Inicio rápido
 
-Requisitos: **Node.js 22+** (probado en v24) y **pnpm 12+**.
+Requisitos: **Node.js 22+** y **pnpm 12+**.
 
 ```bash
-# Instalar dependencias y sincronizar git hooks
 pnpm install
-
-# Verificar formato y lint
 pnpm format:check
 pnpm lint
-
-# Typecheck y build del workspace
 pnpm typecheck
 pnpm build
 ```
 
-## Estructura planificada
+## Documentación
 
-```text
-bank-http-platform/
-├── packages/          # @bank/http-core, @bank/http-angular, @bank/http-react
-├── apps/              # Consumidores independientes (accounts-app, movements-app)
-├── services/          # API REST simulada (mock-api)
-├── docs/              # Arquitectura, requerimientos, ADRs y enunciado técnico
-├── oxfmt.config.ts    # Formateo de código
-├── oxlint.config.ts   # Linting y reglas de frontera arquitectónica
-├── commitlint.config.ts
-└── lefthook.yml       # Git hooks (pre-commit y commit-msg)
-```
+Toda la especificación detallada, diagramas y decisiones técnicas viven en `docs/`:
 
-## Calidad y flujo de trabajo
-
-| Área                    | Herramienta           | Propósito                                                                                                                |
-| ----------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Formateo**            | `oxfmt`               | Formato uniforme (`4` espacios, comillas simples, imports ordenados).                                                    |
-| **Linting y fronteras** | `oxlint`              | Reglas estrictas de TypeScript y bloqueo de imports de frameworks dentro del core.                                       |
-| **Git hooks**           | `lefthook`            | Ejecuta `oxlint --fix` y `oxfmt --write` en `pre-commit` y valida mensajes en `commit-msg`.                              |
-| **Commits y versiones** | `commitlint` + SemVer | Exige Conventional Commits (`feat:`, `fix:`, `chore:`, `feat!:`) para versionamiento semántico y changelogs automáticos. |
-
-## Scripts disponibles
-
-| Script              | Acción                                                        |
-| ------------------- | ------------------------------------------------------------- |
-| `pnpm format`       | Formatea el repositorio con `oxfmt`.                          |
-| `pnpm format:check` | Verifica que el formato sea válido (uso en CI).               |
-| `pnpm lint`         | Ejecuta `oxlint` en todo el workspace.                        |
-| `pnpm lint:fix`     | Aplica correcciones automáticas de `oxlint`.                  |
-| `pnpm typecheck`    | Ejecuta verificación de tipos en los proyectos.               |
-| `pnpm build`        | Compila los proyectos del workspace.                          |
-| `pnpm release:dry`  | Simula el cálculo de versión SemVer y changelog sin publicar. |
-
-> Las secciones de arquitectura detallada, guía de integración, pruebas, CI/CD y estrategia de evolución se irán completando conforme se implementen los paquetes y consumidores.
+| Documento                                                                          | Qué encontrarás                                                                                         |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| [Arquitectura y estructura](./docs/architecture.md)                                | Capas, diagramas Mermaid, estructura de carpetas del monorepo, reglas de frontera y patrones aplicados. |
+| [Requerimientos y criterios](./docs/requirements.md)                               | Contratos del core, adaptadores, API simulada, consumidores, pruebas, CI/CD y alcance.                  |
+| [Decisiones arquitectónicas (ADRs)](./docs/adr/)                                   | Por qué Headless Core + Thin Adapters, transporte `fetch` + retry idempotente y estrategia SemVer.      |
+| [Enunciado del caso técnico](./docs/Caso_Tecnico_Frontend_Platform_Engineering.md) | Especificación original del desafío.                                                                    |
