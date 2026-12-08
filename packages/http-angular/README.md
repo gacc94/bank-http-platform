@@ -11,7 +11,8 @@ Toda la lógica de transporte, interceptores, resiliencia, normalización de err
 Configura el registro privado del scope `@bank` en el `.npmrc` de tu proyecto (si aplica):
 
 ```ini
-@bank:registry=https://registry.internal.bank/npm/
+# Ejemplo de registro privado corporativo
+@bank:registry=https://registry.example.internal/npm/
 ```
 
 Instala el paquete:
@@ -103,15 +104,16 @@ export class AccountDetailComponent {
 }
 ```
 
-Para consultas con filtros o transformaciones personalizadas, usa la sobrecarga con tupla + `fetcher` (las propiedades del objeto de filtro se serializan en orden estable: `{ a: 1, b: 2 }` y `{ b: 2, a: 1 }` comparten caché):
+Para consultas con filtros o transformaciones personalizadas, usa la sobrecarga con tupla + `fetcher` (el `fetcher` recibe la clave resuelta como 3.er argumento para mantener una única fuente de verdad, y las propiedades de objetos se serializan en orden estable: `{ a: 1, b: 2 }` y `{ b: 2, a: 1 }` comparten caché):
 
 ```ts
 readonly movements = injectResource(
-    () => ['/movements', { type: this.typeFilter() }],
-    async (http, signal) =>
-        (await http.get<Movement[]>('/movements', { params: { type: this.typeFilter() }, signal })).data,
+    () => ['/movements', { type: this.typeFilter() }] as const,
+    async (http, signal, [url, params]) => (await http.get<Movement[]>(url, { params, signal })).data,
 );
 ```
+
+> Nota: `api.get()` devuelve el envoltorio `HttpPlatformResponse<T>` (`data`, `status`, `headers`, `correlationId`) para código imperativo/servicios, mientras que `injectResource().data()` expone `T` ya desenvuelto para ergonomía en templates.
 
 ### 3. Registrar mutaciones con invalidación (`injectMutation`)
 
@@ -152,7 +154,7 @@ export class MovementFormComponent {
 - **`withHttpErrorMapper` vs `withHttpErrorHandler`:**
     - `withHttpErrorMapper` **transforma** el `HttpError` (por ejemplo, para traducir mensajes de negocio con `error.with({ message })`) antes de que llegue al consumidor y al handler.
     - `withHttpErrorHandler` **solo observa** el error (logging, telemetría, redirección `401`) sin alterar ni ocultar el `HttpError` lanzado.
-- **Contexto de inyección:** `withHttpInterceptors`, `withHttpErrorMapper` y `withHttpErrorHandler` se ejecutan dentro de `runInInjectionContext`, por lo que admiten `inject(...)` de forma segura incluso en ejecuciones asíncronas.
+- **Contexto de inyección:** `withHttpInterceptors`, `withHttpErrorMapper` y `withHttpErrorHandler` se invocan dentro de `runInInjectionContext`: llama a `inject(...)` de forma **síncrona, antes del primer `await`**, para evitar `NG0203`.
 - **Sin colisiones en migraciones con Angular `HttpClient`:** todos los features llevan prefijo `withHttp*` y los tipos con homónimo en `@angular/core` o `@angular/common/http` llevan prefijo (`HttpResourceRef`, `HttpResourceStatus`, `HttpPlatformInterceptor`, `HttpPlatformResponse`).
 
 ---
@@ -241,17 +243,24 @@ TestBed.configureTestingModule({
 });
 
 const accounts = TestBed.runInInjectionContext(() => injectResource<Account[]>('/accounts'));
+
+// En modo zoneless, dispara el effect y espera a que resuelva la promesa antes de verificar.
+TestBed.tick();
+await new Promise((resolve) => setTimeout(resolve, 0));
+
+expect(accounts.status()).toBe('success');
+expect(accounts.data()).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 ```
 
 ---
 
 ## Compatibilidad y versionamiento
 
-| Paquete / Runtime       | Versión soportada                              |
-| ----------------------- | ---------------------------------------------- |
-| `@angular/core`         | `>= 20.0.0` (probado en Angular 22 _zoneless_) |
-| `@bank/http-core`       | Emparejado en versión fija (`0.1.0`)           |
-| Node.js (SSR / tooling) | `>= 20.0.0`                                    |
+| Paquete / Runtime       | Versión soportada                                |
+| ----------------------- | ------------------------------------------------ |
+| `@angular/core`         | `>= 20.0.0` (probado en Angular 22 _zoneless_)   |
+| `@bank/http-core`       | Misma versión que este paquete (versionado fijo) |
+| Node.js (SSR / tooling) | `>= 20.0.0`                                      |
 
-- Estrategia de versionamiento SemVer y deprecaciones: [ADR-003](../../docs/adr/003-versioning-and-evolution.md).
-- Decisiones de diseño del adaptador (`effect()` vs `resource()` nativo, `runInInjectionContext`, empaquetado): [ADR-005](../../docs/adr/005-angular-adapter-signals-and-di.md).
+- Estrategia de versionamiento SemVer y deprecaciones: [ADR-003](https://github.com/gacc94/bank-http-platform/blob/main/docs/adr/003-versioning-and-evolution.md).
+- Decisiones de diseño del adaptador (`effect()` vs `resource()` nativo, `runInInjectionContext`, empaquetado): [ADR-005](https://github.com/gacc94/bank-http-platform/blob/main/docs/adr/005-angular-adapter-signals-and-di.md).

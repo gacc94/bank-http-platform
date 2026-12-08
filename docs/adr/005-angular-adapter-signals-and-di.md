@@ -27,9 +27,11 @@ Al diseñar `@bank/http-angular` debemos responder a cuatro necesidades concreta
 - **Fail-fast ante configuración incompatible:** pasar features solo de construcción (`withHttpRetry`, `withHttpErrorMapper`, `withHttpErrorHandler`) junto a una instancia ya creada de `PlatformClient` lanza un error explícito en lugar de ignorarlas; `withHttpInterceptors` sí se registra y desregistra dinámicamente.
 - **Ciclo de vida:** cuando `provideHttpPlatform` crea la instancia de `PlatformClient`, registra `DestroyRef.onDestroy(() => client.clear())` en el `EnvironmentInjector`.
 
-### 2. Preservación del contexto de inyección (`runInInjectionContext`)
+### 2. Preservación del contexto de inyección (`runInInjectionContext`) y orden de pipeline
 
-Los callbacks pasados a `withHttpInterceptors`, `withHttpErrorMapper` y `withHttpErrorHandler` se envuelven en `runInInjectionContext(envInjector, ...)`. Esto permite invocar `inject(...)` dentro de interceptores y manejadores globales de error incluso en ejecuciones asíncronas, evitando `NG0203`.
+Los callbacks pasados a `withHttpInterceptors`, `withHttpErrorMapper` y `withHttpErrorHandler` se invocan dentro de `runInInjectionContext(envInjector, ...)`. Como `runInInjectionContext` mantiene el contexto únicamente durante la ejecución síncrona del callback, los consumidores deben llamar a `inject(...)` antes del primer `await` para evitar `NG0203`.
+
+**Decisión de orden del pipeline (`interceptores → retry → transport`):** los interceptores se ejecutan una vez por petición lógica envolviendo al ciclo de reintentos (sin depender del orden en que se listen los `withHttp*`). El trade-off consciente en v1 es que un interceptor no se re-ejecuta automáticamente en cada intento de retry; los escenarios de _refresh token_ ante `401` se resuelven dentro del propio interceptor capturando el `401` y reenviando `next(reqActualizada)`.
 
 ### 3. Reactividad con `effect()`, `untracked()` y cancelación condicionada a `!hasObservers`
 

@@ -9,8 +9,8 @@ export type HttpPlatformFeature =
 
 /**
  * Registers functional HTTP interceptors executed in registration order.
- * Each interceptor runs inside the Angular `EnvironmentInjector` context,
- * allowing `inject(...)` calls inside interceptors without `NG0203`.
+ * Each interceptor is invoked inside Angular's `EnvironmentInjector` context,
+ * so synchronous `inject(...)` calls before the first `await` work without `NG0203`.
  */
 export function withHttpInterceptors(interceptors: readonly HttpInterceptor[]): HttpPlatformFeature {
     return { kind: 'interceptors', interceptors: [...interceptors] };
@@ -24,7 +24,7 @@ export function withHttpRetry(retry: RetryConfig): HttpPlatformFeature {
 /**
  * Registers a domain error mapper that transforms normalized `HttpError` instances
  * before they reach callers (executed inside Angular's `EnvironmentInjector` so
- * `inject(...)` works). Multiple mappers compose in registration order.
+ * synchronous `inject(...)` works). Multiple mappers compose in registration order.
  */
 export function withHttpErrorMapper(mapper: (error: HttpError) => HttpError): HttpPlatformFeature {
     return { kind: 'errorMapper', mapper };
@@ -32,9 +32,9 @@ export function withHttpErrorMapper(mapper: (error: HttpError) => HttpError): Ht
 
 /**
  * Registers a global side-effect error observer (logging, telemetry, 401 redirect)
- * without altering the thrown `HttpError`. Executed inside Angular's
- * `EnvironmentInjector` so `inject(...)` works safely; multiple handlers run
- * sequentially with isolated error boundaries.
+ * without altering the thrown `HttpError`. Invoked inside Angular's
+ * `EnvironmentInjector` so synchronous `inject(...)` calls before any `await` work
+ * safely; multiple handlers run sequentially with isolated error boundaries.
  */
 export function withHttpErrorHandler(handler: (error: HttpError) => void | Promise<void>): HttpPlatformFeature {
     return { kind: 'errorHandler', handler };

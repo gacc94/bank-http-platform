@@ -44,7 +44,11 @@ export interface InjectResourceOptions {
     injector?: Injector;
 }
 
-export type ResourceFetcherFn<TData> = (http: ApiClient, signal: AbortSignal) => Promise<TData>;
+export type ResourceFetcherFn<TData, TKey extends ResourceKey = ResourceKey> = (
+    http: ApiClient,
+    signal: AbortSignal,
+    key: TKey,
+) => Promise<TData>;
 
 /**
  * Shorthand `GET` resource: derives the cache key directly from the URL (static
@@ -60,22 +64,23 @@ export function injectResource<TData>(
 /**
  * Connects a shared `PlatformClient` `Resource<TData>` with a custom fetcher to
  * Angular Signals (for tuple keys with filter objects, payload transformations,
- * or composed requests).
+ * or composed requests). Passes the resolved `key` as the 3rd argument so the
+ * cache key remains the single source of truth for the request URL and params.
  *
  * Uses `effect()` + `untracked()` so multiple components observing the same key
  * share one cached `Resource` instance (and never abort each other's in-flight
  * requests on destroy). Because Angular executes effects during change detection,
  * initial transitions move asynchronously from `idle` to `loading`.
  */
-export function injectResource<TData>(
-    keyOrFn: ResourceKey | null | undefined | (() => ResourceKey | null | undefined),
-    fetcher: ResourceFetcherFn<TData>,
+export function injectResource<TData, TKey extends ResourceKey = ResourceKey>(
+    keyOrFn: TKey | null | undefined | (() => TKey | null | undefined),
+    fetcher: ResourceFetcherFn<TData, TKey>,
     options?: InjectResourceOptions,
 ): HttpResourceRef<TData>;
 
-export function injectResource<TData>(
-    keyOrFn: ResourceKey | null | undefined | (() => ResourceKey | null | undefined),
-    fetcherOrOptions?: ResourceFetcherFn<TData> | InjectResourceOptions,
+export function injectResource<TData, TKey extends ResourceKey = ResourceKey>(
+    keyOrFn: TKey | null | undefined | (() => TKey | null | undefined),
+    fetcherOrOptions?: ResourceFetcherFn<TData, TKey> | InjectResourceOptions,
     maybeOptions?: InjectResourceOptions,
 ): HttpResourceRef<TData> {
     const customFetcher = typeof fetcherOrOptions === 'function' ? fetcherOrOptions : undefined;
@@ -112,12 +117,13 @@ export function injectResource<TData>(
                     return;
                 }
 
-                let effectiveFetcher: ResourceFetcherFn<TData>;
+                let boundFetcher: (http: ApiClient, abortSignal: AbortSignal) => Promise<TData>;
                 if (customFetcher) {
-                    effectiveFetcher = customFetcher;
+                    const keySnapshot = resolvedKey;
+                    boundFetcher = (http, abortSignal) => customFetcher(http, abortSignal, keySnapshot);
                 } else if (typeof resolvedKey === 'string') {
                     const url = resolvedKey;
-                    effectiveFetcher = async (http, abortSignal) => {
+                    boundFetcher = async (http, abortSignal) => {
                         const response = await http.get<TData>(url, { signal: abortSignal });
                         return response.data;
                     };
@@ -125,7 +131,7 @@ export function injectResource<TData>(
                     throw new TypeError('injectResource() requires a fetcher function when using a tuple ResourceKey.');
                 }
 
-                const resource = client.resource<TData>(resolvedKey, effectiveFetcher);
+                const resource = client.resource<TData>(resolvedKey, boundFetcher);
                 activeResource = resource;
                 stateSignal.set(resource.getSnapshot());
 

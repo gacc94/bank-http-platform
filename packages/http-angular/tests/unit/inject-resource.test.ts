@@ -128,6 +128,39 @@ describe('injectResource', () => {
         secondScope.destroy();
     });
 
+    it('passes the resolved tuple key to the custom fetcher as a single source of truth', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: req.url,
+        }));
+
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+
+        const typeFilter = signal<'DEBIT' | 'CREDIT'>('DEBIT');
+        const movements = TestBed.runInInjectionContext(() =>
+            injectResource(
+                () => ['/movements', { type: typeFilter() }] as const,
+                async (http, abortSignal, [url, params]) => {
+                    const res = await http.get<string>(url, { params, signal: abortSignal });
+                    return res.data;
+                },
+            ),
+        );
+
+        TestBed.tick();
+        await flushAsync();
+        expect(movements.data()).toBe('http://bank.local/api/movements?type=DEBIT');
+
+        typeFilter.set('CREDIT');
+        TestBed.tick();
+        await flushAsync();
+        expect(movements.data()).toBe('http://bank.local/api/movements?type=CREDIT');
+    });
+
     it('shares one cached Resource for tuple keys with equivalent filter objects regardless of key order', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 200,
