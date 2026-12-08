@@ -8,24 +8,40 @@
             "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
             "!{projectRoot}/tsconfig.spec.json"
         ],
-        "sharedGlobals": ["{workspaceRoot}/oxfmt.config.ts", "{workspaceRoot}/oxlint.config.ts"]
+        "sharedGlobals": [
+            "{workspaceRoot}/tsconfig.json",
+            "{workspaceRoot}/oxfmt.config.ts",
+            "{workspaceRoot}/oxlint.config.ts"
+        ]
     },
-    "plugins": [
-        {
-            "plugin": "@nx/js/typescript",
-            "options": {
-                "typecheck": {
-                    "targetName": "typecheck"
-                },
-                "build": {
-                    "targetName": "build",
-                    "configName": "tsconfig.lib.json",
-                    "buildDepsName": "build-deps",
-                    "watchDepsName": "watch-deps"
-                }
-            }
+    "targetDefaults": {
+        "build": {
+            "cache": true,
+            "dependsOn": ["^build"],
+            "inputs": ["production", "^production"],
+            "outputs": ["{projectRoot}/dist"]
+        },
+        "typecheck": {
+            "cache": true,
+            "dependsOn": ["^build"],
+            "inputs": ["default", "^production"]
+        },
+        "test": {
+            "cache": true,
+            "dependsOn": ["^build"],
+            "inputs": ["default", "^production"],
+            "outputs": ["{projectRoot}/coverage"]
+        },
+        "test:build": {
+            "cache": true,
+            "dependsOn": ["build"],
+            "inputs": ["production"]
+        },
+        "lint": {
+            "cache": true,
+            "inputs": ["default", "^production"]
         }
-    ],
+    },
     "release": {
         "projects": ["packages/*"],
         "projectsRelationship": "fixed",

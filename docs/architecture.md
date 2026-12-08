@@ -199,7 +199,7 @@ bank-http-platform/
 │   └── movements-app/                      # Consumidor B: Movimientos (React + Vite)
 ├── nx.json
 ├── pnpm-workspace.yaml
-├── tsconfig.base.json
+├── tsconfig.json
 ├── oxfmt.config.ts
 ├── oxlint.config.ts
 ├── commitlint.config.ts
