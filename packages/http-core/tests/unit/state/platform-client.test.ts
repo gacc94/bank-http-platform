@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-    createApiClient,
-    createPlatformClient,
-    isPlatformClient,
-    type HttpTransport,
-} from '../../../src/index.js';
+import { createApiClient, createPlatformClient, isPlatformClient, type HttpTransport } from '../../../src/index.js';
 
 const dummyTransport: HttpTransport = {
     send: async () => ({
@@ -107,6 +102,39 @@ describe('PlatformClient resource cache & invalidation', () => {
         expect(count).toBe(2);
         expect(list.getSnapshot().data).toBe(2);
         unsub();
+    });
+
+    it('cancels an in-flight pre-mutation GET and fetches fresh post-mutation state on invalidate()', async () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+        let firstSignal: AbortSignal | undefined;
+        let resolveStaleGet: ((value: string[]) => void) | undefined;
+        let callCount = 0;
+
+        const movements = client.resource<string[]>('/movements', (_http, signal) => {
+            callCount += 1;
+            if (callCount === 1) {
+                firstSignal = signal;
+                return new Promise<string[]>((resolve) => {
+                    resolveStaleGet = resolve;
+                });
+            }
+            return Promise.resolve(['mov-1', 'mov-new']);
+        });
+
+        const unsubscribe = movements.subscribe(() => {});
+        const slowPreMutationGet = movements.fetch();
+
+        // A mutation completes while the initial GET is still in-flight and invalidates '/movements'.
+        const invalidationPromise = client.invalidate('/movements');
+
+        expect(firstSignal?.aborted).toBe(true);
+        resolveStaleGet?.(['mov-1']);
+
+        await Promise.all([slowPreMutationGet, invalidationPromise]);
+
+        expect(callCount).toBe(2);
+        expect(movements.getSnapshot().data).toEqual(['mov-1', 'mov-new']);
+        unsubscribe();
     });
 
     it('cancels active resources and purges the entire cache on clear() (logout hygiene)', async () => {

@@ -28,8 +28,10 @@ const INITIAL_STATE: ResourceState<never> = Object.freeze({
  * Framework-agnostic async state machine for read operations (`GET`).
  *
  * Centralizes request deduplication, stale-response protection (`requestVersion`),
- * real `AbortController` cancellation, and atomic immutable state transitions
- * so every framework adapter remains a thin reactive bridge.
+ * real `AbortController` cancellation, and atomic shallow-immutable snapshots
+ * (`Object.freeze` on the state container for `Object.is` referential stability
+ * in Signals and `useSyncExternalStore`; payload `data` itself is not deep-frozen
+ * to avoid runtime overhead on large collections).
  */
 export class Resource<TData> extends Subscribable {
     private state: ResourceState<TData> = INITIAL_STATE;
@@ -54,12 +56,20 @@ export class Resource<TData> extends Subscribable {
     }
 
     /**
-     * Executes the fetcher with in-flight deduplication: concurrent callers on
-     * the same key share the active promise instead of issuing duplicate calls.
+     * Executes the fetcher. By default, concurrent callers on the same key share
+     * the active in-flight promise (deduplication). Pass `{ force: true }` (or
+     * call `refetch()`) to cancel an in-flight request and issue a fresh one —
+     * required by `PlatformClient.invalidate()` so a slow `GET` started before a
+     * `POST` never masks post-mutation state.
      */
-    fetch(): Promise<TData | undefined> {
+    fetch(options?: { force?: boolean }): Promise<TData | undefined> {
         if (this.inflight) {
-            return this.inflight;
+            if (!options?.force) {
+                return this.inflight;
+            }
+            this.activeController?.abort();
+            this.activeController = undefined;
+            this.inflight = undefined;
         }
 
         const version = ++this.requestVersion;
@@ -73,7 +83,17 @@ export class Resource<TData> extends Subscribable {
             isFetching: true,
         });
 
-        const promise = this.fetcher(controller.signal).then(
+        // Execute fetcher immediately (avoiding an extra microtask delay before
+        // AbortSignal attaches) while capturing synchronous throws into a
+        // rejected promise so `isFetching: true` can never get stuck.
+        let fetcherPromise: Promise<TData>;
+        try {
+            fetcherPromise = Promise.resolve(this.fetcher(controller.signal));
+        } catch (syncError) {
+            fetcherPromise = Promise.reject(syncError);
+        }
+
+        const promise = fetcherPromise.then(
             (data) => {
                 if (version !== this.requestVersion) {
                     return undefined;
@@ -119,6 +139,14 @@ export class Resource<TData> extends Subscribable {
 
         this.inflight = promise;
         return promise;
+    }
+
+    /**
+     * Cancels any in-flight request and starts a brand-new fetch, guaranteeing
+     * fresh post-mutation data rather than deduplicating onto an older request.
+     */
+    refetch(): Promise<TData | undefined> {
+        return this.fetch({ force: true });
     }
 
     /** Triggers a fetch only when the resource has not been loaded yet. */

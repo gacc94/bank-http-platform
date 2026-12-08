@@ -39,22 +39,16 @@ describe('isHttpError', () => {
 
 describe('extractErrorMessage', () => {
     it('prefers message field from JSON error envelopes', () => {
-        expect(extractErrorMessage({ message: 'Validation failed', detail: 'Ignored' }, 400)).toBe(
-            'Validation failed',
-        );
+        expect(extractErrorMessage({ message: 'Validation failed', detail: 'Ignored' }, 400)).toBe('Validation failed');
     });
 
     it('extracts detail field from RFC 7807 Problem Details payloads', () => {
-        expect(extractErrorMessage({ detail: 'Insufficient balance' }, 422)).toBe(
-            'Insufficient balance',
-        );
+        expect(extractErrorMessage({ detail: 'Insufficient balance' }, 422)).toBe('Insufficient balance');
     });
 
     it('extracts error or title fields when message and detail are absent', () => {
         expect(extractErrorMessage({ error: 'Token expired' }, 401)).toBe('Token expired');
-        expect(extractErrorMessage({ title: 'Service Unavailable' }, 503)).toBe(
-            'Service Unavailable',
-        );
+        expect(extractErrorMessage({ title: 'Service Unavailable' }, 503)).toBe('Service Unavailable');
     });
 
     it('trims and returns non-empty plain string payloads', () => {
@@ -63,9 +57,7 @@ describe('extractErrorMessage', () => {
 
     it('falls back to status-based message when payload has no readable text', () => {
         expect(extractErrorMessage(null, 500)).toBe('HTTP request failed with status 500');
-        expect(extractErrorMessage({ message: '   ' }, 404)).toBe(
-            'HTTP request failed with status 404',
-        );
+        expect(extractErrorMessage({ message: '   ' }, 404)).toBe('HTTP request failed with status 404');
     });
 });
 
@@ -84,30 +76,21 @@ describe('createHttpStatusError', () => {
     });
 
     it('marks HTTP 429 Too Many Requests as retryable', () => {
-        const error = createHttpStatusError(
-            { status: 429, ok: false, headers: new Headers(), data: null },
-            'corr-429',
-        );
+        const error = createHttpStatusError({ status: 429, ok: false, headers: new Headers(), data: null }, 'corr-429');
 
         expect(error.code).toBe('HTTP_CLIENT_ERROR');
         expect(error.retryable).toBe(true);
     });
 
     it('marks transient gateway 502/503/504 responses as retryable HTTP_SERVER_ERROR', () => {
-        const error = createHttpStatusError(
-            { status: 503, ok: false, headers: new Headers(), data: null },
-            'corr-503',
-        );
+        const error = createHttpStatusError({ status: 503, ok: false, headers: new Headers(), data: null }, 'corr-503');
 
         expect(error.code).toBe('HTTP_SERVER_ERROR');
         expect(error.retryable).toBe(true);
     });
 
     it('marks HTTP 500 Internal Server Error as non-retryable by default', () => {
-        const error = createHttpStatusError(
-            { status: 500, ok: false, headers: new Headers(), data: null },
-            'corr-500',
-        );
+        const error = createHttpStatusError({ status: 500, ok: false, headers: new Headers(), data: null }, 'corr-500');
 
         expect(error.code).toBe('HTTP_SERVER_ERROR');
         expect(error.retryable).toBe(false);

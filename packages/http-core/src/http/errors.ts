@@ -80,8 +80,7 @@ export function extractErrorMessage(payload: unknown, status: number): string {
 
 export function createHttpStatusError(raw: RawResponse, correlationId: string): HttpError {
     const isServerError = raw.status >= 500;
-    const isRetryable =
-        raw.status === 429 || raw.status === 502 || raw.status === 503 || raw.status === 504;
+    const isRetryable = raw.status === 429 || raw.status === 502 || raw.status === 503 || raw.status === 504;
 
     return new HttpError({
         code: isServerError ? 'HTTP_SERVER_ERROR' : 'HTTP_CLIENT_ERROR',
@@ -98,8 +97,7 @@ export function normalizeUnknownError(error: unknown, correlationId?: string): H
         return error;
     }
 
-    const message =
-        error instanceof Error && error.message ? error.message : 'Unexpected HTTP error';
+    const message = error instanceof Error && error.message ? error.message : 'Unexpected HTTP error';
     return new HttpError({
         code: 'NETWORK_ERROR',
         message,

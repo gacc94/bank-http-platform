@@ -36,9 +36,7 @@ describe('FetchTransport', () => {
     });
 
     it('preserves caller-provided Content-Type header case-insensitively', async () => {
-        const fetchMock = vi
-            .fn<typeof fetch>()
-            .mockResolvedValue(new Response(null, { status: 204 }));
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
         const transport = new FetchTransport(fetchMock);
 
         await transport.send(
@@ -54,9 +52,7 @@ describe('FetchTransport', () => {
     });
 
     it('passes FormData bodies directly without JSON serialization', async () => {
-        const fetchMock = vi
-            .fn<typeof fetch>()
-            .mockResolvedValue(new Response(null, { status: 204 }));
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
         const transport = new FetchTransport(fetchMock);
         const formData = new FormData();
         formData.append('receipt', 'file-content');
@@ -68,9 +64,7 @@ describe('FetchTransport', () => {
     });
 
     it('returns null data for 204 No Content and empty response bodies', async () => {
-        const fetchMock = vi
-            .fn<typeof fetch>()
-            .mockResolvedValue(new Response(null, { status: 204 }));
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
         const transport = new FetchTransport(fetchMock);
 
         const raw = await transport.send(createRequest({ method: 'DELETE' }));
@@ -82,9 +76,7 @@ describe('FetchTransport', () => {
     it('returns plain text as string when response Content-Type is not JSON', async () => {
         const fetchMock = vi
             .fn<typeof fetch>()
-            .mockResolvedValue(
-                new Response('OK', { status: 200, headers: { 'content-type': 'text/plain' } }),
-            );
+            .mockResolvedValue(new Response('OK', { status: 200, headers: { 'content-type': 'text/plain' } }));
         const transport = new FetchTransport(fetchMock);
 
         const raw = await transport.send(createRequest());
@@ -129,9 +121,7 @@ describe('FetchTransport', () => {
         const controller = new AbortController();
         controller.abort();
 
-        await expect(
-            transport.send(createRequest({ signal: controller.signal })),
-        ).rejects.toMatchObject({
+        await expect(transport.send(createRequest({ signal: controller.signal }))).rejects.toMatchObject({
             code: 'ABORTED_ERROR',
             retryable: false,
         });

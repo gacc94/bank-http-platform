@@ -71,10 +71,7 @@ export type NextFn = (request: NormalizedRequest) => Promise<HttpResponse<unknow
  * headers before `next(req)`, inspect/measure responses after `await next(req)`,
  * or recover from errors (such as refreshing an expired token on 401).
  */
-export type HttpInterceptor = (
-    request: NormalizedRequest,
-    next: NextFn,
-) => Promise<HttpResponse<unknown>>;
+export type HttpInterceptor = (request: NormalizedRequest, next: NextFn) => Promise<HttpResponse<unknown>>;
 
 export interface RequestOptions<TBody = unknown> {
     headers?: Record<string, string>;
@@ -135,10 +132,7 @@ export interface ApiClient {
         body?: TBody,
         options?: Omit<RequestOptions<TBody>, 'body'>,
     ): Promise<HttpResponse<TData>>;
-    delete<TData>(
-        path: string,
-        options?: Omit<RequestOptions, 'body'>,
-    ): Promise<HttpResponse<TData>>;
+    delete<TData>(path: string, options?: Omit<RequestOptions, 'body'>): Promise<HttpResponse<TData>>;
     readonly loading: LoadingManager;
     readonly interceptors: InterceptorManager;
 }

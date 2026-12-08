@@ -4,6 +4,7 @@ import {
     HttpError,
     buildRequestUrl,
     createApiClient,
+    mergeHeaders,
     normalizeRoutePath,
     type HttpTransport,
     type NormalizedRequest,
@@ -28,9 +29,7 @@ describe('normalizeRoutePath', () => {
 
 describe('buildRequestUrl', () => {
     it('joins baseUrl and relative path without duplicate slashes', () => {
-        expect(buildRequestUrl('http://localhost:3001/api/', '/accounts')).toBe(
-            'http://localhost:3001/api/accounts',
-        );
+        expect(buildRequestUrl('http://localhost:3001/api/', '/accounts')).toBe('http://localhost:3001/api/accounts');
     });
 
     it('appends defined query parameters while omitting null and undefined values', () => {
@@ -46,9 +45,15 @@ describe('buildRequestUrl', () => {
     });
 
     it('uses & separator when path already contains query parameters', () => {
-        expect(
-            buildRequestUrl('http://localhost:3001/api', '/accounts?active=1', { page: 2 }),
-        ).toBe('http://localhost:3001/api/accounts?active=1&page=2');
+        expect(buildRequestUrl('http://localhost:3001/api', '/accounts?active=1', { page: 2 })).toBe(
+            'http://localhost:3001/api/accounts?active=1&page=2',
+        );
+    });
+
+    it('overrides duplicate query parameter keys already present in path', () => {
+        expect(buildRequestUrl('http://localhost:3001/api', '/accounts?page=1&active=1', { page: 3 })).toBe(
+            'http://localhost:3001/api/accounts?page=3&active=1',
+        );
     });
 
     it('preserves absolute path URLs without prepending baseUrl', () => {
@@ -65,6 +70,21 @@ const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
         headers: new Headers(),
         data,
     }),
+});
+
+describe('mergeHeaders', () => {
+    it('overrides earlier headers case-insensitively without keeping duplicate keys', () => {
+        const merged = mergeHeaders(
+            { Accept: 'application/json', Authorization: 'Bearer old' },
+            { authorization: 'Bearer new', 'x-channel': 'mobile' },
+        );
+
+        expect(merged).toEqual({
+            Accept: 'application/json',
+            authorization: 'Bearer new',
+            'x-channel': 'mobile',
+        });
+    });
 });
 
 describe('createApiClient', () => {
@@ -87,6 +107,28 @@ describe('createApiClient', () => {
                     'X-Channel': 'web',
                     'X-App': 'override',
                     'X-Trace': '1',
+                },
+            }),
+        );
+    });
+
+    it('overrides instance headers case-insensitively on per-request options', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            headers: { Authorization: 'Bearer instance-token' },
+            correlationIdFactory: () => 'corr-fixed',
+            transport,
+        });
+
+        await client.get('/accounts', { headers: { authorization: 'Bearer request-token' } });
+
+        expect(transport.send).toHaveBeenCalledWith(
+            expect.objectContaining({
+                headers: {
+                    Accept: 'application/json',
+                    'X-Correlation-Id': 'corr-fixed',
+                    authorization: 'Bearer request-token',
                 },
             }),
         );
@@ -121,6 +163,28 @@ describe('createApiClient', () => {
 
         expect(onError).toHaveBeenCalledTimes(1);
         expect(onError.mock.calls[0]?.[0]?.message).toBe('Servicio temporalmente no disponible');
+    });
+
+    it('does not invoke global onError hook when a request is intentionally aborted', async () => {
+        const onError = vi.fn<(error: HttpError) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => {
+                    throw new HttpError({
+                        code: 'ABORTED_ERROR',
+                        message: 'Request was aborted',
+                        retryable: false,
+                    });
+                },
+            },
+            onError,
+        });
+
+        await expect(client.get('/accounts')).rejects.toMatchObject({
+            code: 'ABORTED_ERROR',
+        });
+        expect(onError).not.toHaveBeenCalled();
     });
 
     it('allows disabling instance-level retries per request via retry: false', async () => {

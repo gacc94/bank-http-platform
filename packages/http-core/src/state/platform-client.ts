@@ -105,7 +105,8 @@ export class PlatformClient {
             }
 
             if (entry.resource.hasObservers) {
-                refetchPromises.push(entry.resource.fetch());
+                // Force a fresh request rather than deduplicating onto a pre-mutation in-flight fetch.
+                refetchPromises.push(entry.resource.refetch());
             } else {
                 entry.resource.cancel();
                 this.resources.delete(hash);
@@ -128,9 +129,7 @@ export class PlatformClient {
     }
 }
 
-export function createPlatformClient(
-    httpOrConfig: ApiClient | HttpClientConfig = {},
-): PlatformClient {
+export function createPlatformClient(httpOrConfig: ApiClient | HttpClientConfig = {}): PlatformClient {
     return new PlatformClient(httpOrConfig);
 }
 

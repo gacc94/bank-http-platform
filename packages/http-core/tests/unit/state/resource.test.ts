@@ -153,6 +153,51 @@ describe('Resource', () => {
         expect(resource.getSnapshot().data).toBe('v2');
     });
 
+    it('normalizes synchronous throws inside fetcher into error state without getting stuck in isFetching', async () => {
+        const resource = new Resource<string>(() => {
+            throw new Error('sync boom');
+        });
+
+        await resource.fetch();
+
+        expect(resource.getSnapshot()).toMatchObject({
+            status: 'error',
+            isFetching: false,
+            error: expect.objectContaining({
+                code: 'NETWORK_ERROR',
+                message: 'sync boom',
+            }),
+        });
+    });
+
+    it('cancels an in-flight request and starts a fresh fetch on refetch()', async () => {
+        const signals: AbortSignal[] = [];
+        let resolveFirst: ((value: string) => void) | undefined;
+
+        const resource = new Resource<string>((signal) => {
+            signals.push(signal);
+            if (signals.length === 1) {
+                return new Promise<string>((resolve) => {
+                    resolveFirst = resolve;
+                });
+            }
+            return Promise.resolve('fresh-post-mutation');
+        });
+
+        const slowFirst = resource.fetch();
+        const forcedSecond = resource.refetch();
+
+        expect(signals[0]?.aborted).toBe(true);
+        resolveFirst?.('stale-pre-mutation');
+        await Promise.all([slowFirst, forcedSecond]);
+
+        expect(resource.getSnapshot()).toMatchObject({
+            status: 'success',
+            data: 'fresh-post-mutation',
+            isFetching: false,
+        });
+    });
+
     it('cancels active work and restores initial idle state on reset()', async () => {
         const resource = new Resource<string>(async () => 'loaded');
         await resource.fetch();

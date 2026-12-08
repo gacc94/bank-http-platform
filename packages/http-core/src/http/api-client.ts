@@ -34,11 +34,7 @@ export function normalizeRoutePath(path: string): string {
     return trimmed ? `/${trimmed}` : '/';
 }
 
-export function buildRequestUrl(
-    baseUrl: string | undefined,
-    path: string,
-    params?: QueryParams,
-): string {
+export function buildRequestUrl(baseUrl: string | undefined, path: string, params?: QueryParams): string {
     const isAbsolute = /^https?:\/\//i.test(path);
     let url: string;
 
@@ -54,20 +50,44 @@ export function buildRequestUrl(
         return url;
     }
 
-    const searchParams = new URLSearchParams();
+    const queryIndex = url.indexOf('?');
+    const basePart = queryIndex >= 0 ? url.slice(0, queryIndex) : url;
+    const existingQuery = queryIndex >= 0 ? url.slice(queryIndex + 1) : '';
+    const searchParams = new URLSearchParams(existingQuery);
+
     for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null) {
+            // `set()` overrides duplicate keys already present in `path` instead of appending duplicates.
             searchParams.set(key, String(value));
         }
     }
 
     const queryString = searchParams.toString();
-    if (!queryString) {
-        return url;
+    return queryString ? `${basePart}?${queryString}` : basePart;
+}
+
+/**
+ * Merges HTTP header maps case-insensitively (per RFC 9110): later maps replace
+ * earlier entries regardless of casing (e.g. `authorization` overrides `Authorization`)
+ * instead of sending duplicate headers with different capitalization.
+ */
+export function mergeHeaders(...sources: ReadonlyArray<Record<string, string> | undefined>): Record<string, string> {
+    const entries = new Map<string, readonly [string, string]>();
+
+    for (const source of sources) {
+        if (!source) {
+            continue;
+        }
+        for (const [name, value] of Object.entries(source)) {
+            entries.set(name.toLowerCase(), [name, value]);
+        }
     }
 
-    const separator = url.includes('?') ? '&' : '?';
-    return `${url}${separator}${queryString}`;
+    const result: Record<string, string> = {};
+    for (const [originalName, value] of entries.values()) {
+        result[originalName] = value;
+    }
+    return result;
 }
 
 function defaultCorrelationId(): string {
@@ -102,20 +122,21 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             const initialRequest: NormalizedRequest = {
                 method,
                 url: buildRequestUrl(config.baseUrl, path, options.params),
-                headers: {
-                    Accept: 'application/json',
-                    'X-Correlation-Id': correlationId,
-                    ...config.headers,
-                    ...options.headers,
-                },
+                headers: mergeHeaders(
+                    {
+                        Accept: 'application/json',
+                        'X-Correlation-Id': correlationId,
+                    },
+                    config.headers,
+                    options.headers,
+                ),
                 body: options.body,
                 timeoutMs: options.timeoutMs ?? config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
                 signal: options.signal,
                 correlationId,
             };
 
-            const effectiveRetry =
-                options.retry === false ? undefined : (options.retry ?? config.retry);
+            const effectiveRetry = options.retry === false ? undefined : (options.retry ?? config.retry);
 
             const response = await runInterceptorPipeline(
                 interceptors.snapshot(),
@@ -148,7 +169,11 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
         } catch (error) {
             const normalized = normalizeUnknownError(error, correlationId);
             const mapped = config.errorMapper ? config.errorMapper(normalized) : normalized;
-            config.onError?.(mapped);
+            // Intentional cancellation (unmount, route change, or TanStack Query abort)
+            // is normal control flow and must not trigger global error alerts/logging.
+            if (mapped.code !== 'ABORTED_ERROR') {
+                config.onError?.(mapped);
+            }
             throw mapped;
         } finally {
             stopLoading?.();
@@ -157,18 +182,11 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
 
     return {
         request,
-        get: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) =>
-            request<TData>('GET', path, options),
-        post: <TData, TBody = unknown>(
-            path: string,
-            body?: TBody,
-            options?: Omit<RequestOptions<TBody>, 'body'>,
-        ) => request<TData, TBody>('POST', path, { ...options, body }),
-        put: <TData, TBody = unknown>(
-            path: string,
-            body?: TBody,
-            options?: Omit<RequestOptions<TBody>, 'body'>,
-        ) => request<TData, TBody>('PUT', path, { ...options, body }),
+        get: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) => request<TData>('GET', path, options),
+        post: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
+            request<TData, TBody>('POST', path, { ...options, body }),
+        put: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
+            request<TData, TBody>('PUT', path, { ...options, body }),
         delete: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) =>
             request<TData>('DELETE', path, options),
         loading,

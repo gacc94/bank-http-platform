@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    hashResourceKey,
-    matchesResourcePrefix,
-    normalizeResourceKey,
-} from '../../../src/index.js';
+import { hashResourceKey, matchesResourcePrefix, normalizeResourceKey } from '../../../src/index.js';
 
 describe('normalizeResourceKey', () => {
     it('normalizes string routes into single-element tuples with canonical leading slash', () => {
@@ -13,10 +9,7 @@ describe('normalizeResourceKey', () => {
     });
 
     it('normalizes the first string element of tuple keys while preserving remaining segments', () => {
-        expect(normalizeResourceKey(['movements/', { page: 1 }])).toEqual([
-            '/movements',
-            { page: 1 },
-        ]);
+        expect(normalizeResourceKey(['movements/', { page: 1 }])).toEqual(['/movements', { page: 1 }]);
     });
 
     it('preserves tuple keys whose first segment is non-string', () => {
@@ -43,37 +36,26 @@ describe('hashResourceKey', () => {
         const dateA = new Date('2026-01-15T10:00:00.000Z');
         const dateB = new Date('2026-01-15T10:00:00.000Z');
 
-        expect(hashResourceKey(['/movements', { from: dateA }])).toBe(
-            hashResourceKey(['/movements', { from: dateB }]),
-        );
+        expect(hashResourceKey(['/movements', { from: dateA }])).toBe(hashResourceKey(['/movements', { from: dateB }]));
     });
 });
 
 describe('matchesResourcePrefix', () => {
     it('matches exact route keys', () => {
-        expect(
-            matchesResourcePrefix(
-                normalizeResourceKey('/movements'),
-                normalizeResourceKey('/movements'),
-            ),
-        ).toBe(true);
+        expect(matchesResourcePrefix(normalizeResourceKey('/movements'), normalizeResourceKey('/movements'))).toBe(
+            true,
+        );
     });
 
     it('matches nested REST subpaths under a route prefix', () => {
-        expect(
-            matchesResourcePrefix(
-                normalizeResourceKey('/movements/42'),
-                normalizeResourceKey('/movements'),
-            ),
-        ).toBe(true);
+        expect(matchesResourcePrefix(normalizeResourceKey('/movements/42'), normalizeResourceKey('/movements'))).toBe(
+            true,
+        );
     });
 
     it('does not falsely match sibling routes sharing only a string prefix', () => {
         expect(
-            matchesResourcePrefix(
-                normalizeResourceKey('/movements-archive'),
-                normalizeResourceKey('/movements'),
-            ),
+            matchesResourcePrefix(normalizeResourceKey('/movements-archive'), normalizeResourceKey('/movements')),
         ).toBe(false);
     });
 

@@ -17,9 +17,7 @@ const server = setupServer(
         ),
     ),
 
-    http.get(`${BASE_URL}/server-error`, () =>
-        MswResponse.json({ message: 'Core banking timeout' }, { status: 500 }),
-    ),
+    http.get(`${BASE_URL}/server-error`, () => MswResponse.json({ message: 'Core banking timeout' }, { status: 500 })),
 
     http.get(
         `${BASE_URL}/malformed`,
@@ -64,20 +62,18 @@ describe('ApiClient error normalization & resilience integration (MSW)', () => {
         const onError = vi.fn<(error: unknown) => void>();
         const client = createApiClient({ baseUrl: BASE_URL, onError });
 
-        await expect(client.post('/movements', { amount: 0 })).rejects.toSatisfy(
-            (error: unknown) => {
-                expect(isHttpError(error)).toBe(true);
-                if (!isHttpError(error)) return false;
-                expect(error.code).toBe('HTTP_CLIENT_ERROR');
-                expect(error.status).toBe(400);
-                expect(error.message).toBe('Movement amount must be non-zero');
-                expect(error.details).toEqual({
-                    detail: 'Movement amount must be non-zero',
-                    field: 'amount',
-                });
-                return true;
-            },
-        );
+        await expect(client.post('/movements', { amount: 0 })).rejects.toSatisfy((error: unknown) => {
+            expect(isHttpError(error)).toBe(true);
+            if (!isHttpError(error)) return false;
+            expect(error.code).toBe('HTTP_CLIENT_ERROR');
+            expect(error.status).toBe(400);
+            expect(error.message).toBe('Movement amount must be non-zero');
+            expect(error.details).toEqual({
+                detail: 'Movement amount must be non-zero',
+                field: 'amount',
+            });
+            return true;
+        });
         expect(onError).toHaveBeenCalledTimes(1);
     });
 

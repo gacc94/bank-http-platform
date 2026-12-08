@@ -35,10 +35,7 @@ export function hashResourceKey(key: ResourceKey): string {
  * Supports both tuple prefixes (`['/movements']` matches `['/movements', { page: 1 }]`)
  * and REST path hierarchy prefixes (`'/movements'` matches `'/movements/42'`).
  */
-export function matchesResourcePrefix(
-    candidate: NormalizedResourceKey,
-    prefix: NormalizedResourceKey,
-): boolean {
+export function matchesResourcePrefix(candidate: NormalizedResourceKey, prefix: NormalizedResourceKey): boolean {
     if (prefix.length === 0 || candidate.length < prefix.length) {
         return false;
     }
@@ -53,10 +50,7 @@ export function matchesResourcePrefix(
             typeof prefixSegment === 'string' &&
             typeof candidateSegment === 'string'
         ) {
-            if (
-                candidateSegment === prefixSegment ||
-                candidateSegment.startsWith(`${prefixSegment}/`)
-            ) {
+            if (candidateSegment === prefixSegment || candidateSegment.startsWith(`${prefixSegment}/`)) {
                 return true;
             }
             return false;

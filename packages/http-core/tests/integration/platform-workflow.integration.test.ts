@@ -31,9 +31,7 @@ const server = setupServer(
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => {
-    movementsStore = [
-        { id: 'mov-1', accountId: 'acc-1', amount: -120, description: 'Pago servicios' },
-    ];
+    movementsStore = [{ id: 'mov-1', accountId: 'acc-1', amount: -120, description: 'Pago servicios' }];
 });
 afterEach(() => {
     server.resetHandlers();
@@ -53,9 +51,7 @@ describe('PlatformClient end-to-end workflow integration (MSW)', () => {
 
         const createMovement = platform.mutation<Omit<Movement, 'id'>, Movement>(
             (httpClient, payload) =>
-                httpClient
-                    .post<Movement, Omit<Movement, 'id'>>('/movements', payload)
-                    .then((res) => res.data),
+                httpClient.post<Movement, Omit<Movement, 'id'>>('/movements', payload).then((res) => res.data),
             { invalidates: ['/movements'] },
         );
 

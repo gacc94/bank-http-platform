@@ -37,10 +37,7 @@ export function runInterceptorPipeline(
     request: NormalizedRequest,
     terminal: NextFn,
 ): Promise<HttpResponse<unknown>> {
-    const dispatch = (
-        index: number,
-        currentRequest: NormalizedRequest,
-    ): Promise<HttpResponse<unknown>> => {
+    const dispatch = (index: number, currentRequest: NormalizedRequest): Promise<HttpResponse<unknown>> => {
         const interceptor = interceptors[index];
         if (!interceptor) {
             return terminal(currentRequest);

@@ -17,9 +17,9 @@ const INITIAL_SNAPSHOT: LoadingSnapshot = Object.freeze({
  * top progress bar) and route/key-scoped indicators without duplicating
  * `try/finally` state flags in consumers.
  *
- * Keeps a cached immutable `snapshot` reference replaced only on state changes
- * so React's `useSyncExternalStore` (`Object.is` comparison) never enters
- * infinite render loops.
+ * Keeps a cached shallow-immutable `snapshot` reference (`Object.freeze`)
+ * replaced only on state changes so React's `useSyncExternalStore` (`Object.is`
+ * comparison) never enters infinite render loops.
  */
 export class LoadingManager extends Subscribable {
     private pendingCount = 0;

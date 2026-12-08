@@ -1,5 +1,5 @@
 // HTTP layer
-export { buildRequestUrl, createApiClient, normalizeRoutePath } from './http/api-client.js';
+export { buildRequestUrl, createApiClient, mergeHeaders, normalizeRoutePath } from './http/api-client.js';
 export {
     HttpError,
     createHttpStatusError,
@@ -50,10 +50,5 @@ export {
     isPlatformClient,
     type PlatformMutationOptions,
 } from './state/platform-client.js';
-export {
-    Resource,
-    type ResourceFetcher,
-    type ResourceState,
-    type ResourceStatus,
-} from './state/resource.js';
+export { Resource, type ResourceFetcher, type ResourceState, type ResourceStatus } from './state/resource.js';
 export { Subscribable, type Listener } from './state/subscribable.js';

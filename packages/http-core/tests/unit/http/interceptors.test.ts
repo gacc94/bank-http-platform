@@ -58,13 +58,7 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
             return createOkResponse();
         });
 
-        expect(trace).toEqual([
-            'first:before',
-            'second:before',
-            'terminal',
-            'second:after',
-            'first:after',
-        ]);
+        expect(trace).toEqual(['first:before', 'second:before', 'terminal', 'second:after', 'first:after']);
     });
 
     it('propagates mutated request headers downstream to the terminal handler', async () => {
@@ -101,9 +95,7 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
         remove();
         remove();
 
-        await runInterceptorPipeline(manager.snapshot(), createRequest(), async () =>
-            createOkResponse(),
-        );
+        await runInterceptorPipeline(manager.snapshot(), createRequest(), async () => createOkResponse());
 
         expect(spy).not.toHaveBeenCalled();
     });
@@ -123,21 +115,17 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
             },
         ]);
 
-        const res = await runInterceptorPipeline(
-            manager.snapshot(),
-            createRequest(),
-            async (req) => {
-                attempts += 1;
-                if (attempts === 1) {
-                    throw new HttpError({
-                        code: 'HTTP_CLIENT_ERROR',
-                        status: 401,
-                        message: 'Expired',
-                    });
-                }
-                return createOkResponse({ auth: req.headers.Authorization });
-            },
-        );
+        const res = await runInterceptorPipeline(manager.snapshot(), createRequest(), async (req) => {
+            attempts += 1;
+            if (attempts === 1) {
+                throw new HttpError({
+                    code: 'HTTP_CLIENT_ERROR',
+                    status: 401,
+                    message: 'Expired',
+                });
+            }
+            return createOkResponse({ auth: req.headers.Authorization });
+        });
 
         expect(attempts).toBe(2);
         expect(res.data).toEqual({ auth: 'Bearer refreshed' });
