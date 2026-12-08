@@ -20,16 +20,16 @@ Al diseñar `@bank/http-angular` debemos responder a cuatro necesidades concreta
 
 `@bank/http-angular` v1 expone únicamente **10 primitivas funcionales** (más el token `HTTP_PLATFORM_CLIENT` y re-exports curados de `@bank/http-core`):
 
-- **Configuración DI:** `provideHttpPlatform(input?, ...features)` con features exclusivamente comportamentales: `withInterceptors`, `withRetry`, `withErrorMapper` (transforma el error) y `withErrorHandler` (solo lo observa). Propiedades planas como `headers` y `credentials` viven directamente en `HttpClientConfig` para no inflar la API con features redundantes.
+- **Configuración DI:** `provideHttpPlatform(input?, ...features)` con features exclusivamente comportamentales prefijados con `withHttp*`: `withHttpInterceptors`, `withHttpRetry`, `withHttpErrorMapper` (transforma el error) y `withHttpErrorHandler` (solo lo observa). Propiedades planas como `headers` y `credentials` viven directamente en `HttpClientConfig` para no inflar la API con features redundantes.
 - **Acceso DI:** `injectPlatformClient()` e `injectApiClient()` (vía de escape para coexistir con RxJS o librerías de caché dedicadas usando únicamente la capa HTTP estandarizada).
-- **Primitivas Signals:** `injectResource()` → `HttpResourceRef<TData>`, `injectMutation()` → `HttpMutationRef<TVars, TData>` e `injectHttpLoading()` (global).
-- **Prevención de colisiones:** los tipos de retorno se prefijan con `Http` (`HttpResourceRef` y `HttpMutationRef`) para no colisionar con `ResourceRef` de `@angular/core`.
-- **Fail-fast ante configuración incompatible:** pasar features solo de construcción (`withRetry`, `withErrorMapper`, `withErrorHandler`) junto a una instancia ya creada de `PlatformClient` lanza un error explícito en lugar de ignorarlas; `withInterceptors` sí se registra y desregistra dinámicamente.
+- **Primitivas Signals:** `injectResource()` → `HttpResourceRef<TData>` (soporta forma corta `injectResource<T>(urlOrFn)` y avanzada con `fetcher`), `injectMutation()` → `HttpMutationRef<TVars, TData>` e `injectHttpLoading()` (global).
+- **Convención anti-colisión con Angular (protegida por test de superficie pública):** todo símbolo público lleva el prefijo `HttpPlatform`/`Http` cuando existe un homónimo posible en `@angular/core` o `@angular/common/http`, y siempre en los features (`withHttp*`) y en los tipos de extensión (`HttpResourceRef`, `HttpResourceStatus`, `HttpResourceState`, `HttpMutationRef`, `HttpPlatformInterceptor`, `HttpPlatformResponse`). Un test unitario dedicado (`public-api.test.ts`) congela `Object.keys(api).toSorted()` para que cualquier cambio en la superficie pública quede explícito en el diff y protegido bajo SemVer.
+- **Fail-fast ante configuración incompatible:** pasar features solo de construcción (`withHttpRetry`, `withHttpErrorMapper`, `withHttpErrorHandler`) junto a una instancia ya creada de `PlatformClient` lanza un error explícito en lugar de ignorarlas; `withHttpInterceptors` sí se registra y desregistra dinámicamente.
 - **Ciclo de vida:** cuando `provideHttpPlatform` crea la instancia de `PlatformClient`, registra `DestroyRef.onDestroy(() => client.clear())` en el `EnvironmentInjector`.
 
 ### 2. Preservación del contexto de inyección (`runInInjectionContext`)
 
-Los callbacks pasados a `withInterceptors`, `withErrorMapper` y `withErrorHandler` se envuelven en `runInInjectionContext(envInjector, ...)`. Esto permite invocar `inject(...)` dentro de interceptores y manejadores globales de error incluso en ejecuciones asíncronas, evitando `NG0203`.
+Los callbacks pasados a `withHttpInterceptors`, `withHttpErrorMapper` y `withHttpErrorHandler` se envuelven en `runInInjectionContext(envInjector, ...)`. Esto permite invocar `inject(...)` dentro de interceptores y manejadores globales de error incluso en ejecuciones asíncronas, evitando `NG0203`.
 
 ### 3. Reactividad con `effect()`, `untracked()` y cancelación condicionada a `!hasObservers`
 

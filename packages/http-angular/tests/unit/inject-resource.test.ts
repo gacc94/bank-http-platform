@@ -22,7 +22,7 @@ const fetchAccountsList = async (
 };
 
 describe('injectResource', () => {
-    it('fetches a static resource key automatically and exposes reactive Signals', async () => {
+    it('fetches a static URL automatically using the shorthand overload without duplicating the URL', async () => {
         const transport: HttpTransport = {
             send: vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
                 status: 200,
@@ -37,10 +37,7 @@ describe('injectResource', () => {
         });
 
         const accounts = TestBed.runInInjectionContext(() =>
-            injectResource('/accounts', async (http, abortSignal) => {
-                const res = await http.get<Array<{ id: string; alias: string }>>('/accounts', { signal: abortSignal });
-                return res.data;
-            }),
+            injectResource<Array<{ id: string; alias: string }>>('/accounts'),
         );
 
         TestBed.tick();
@@ -52,7 +49,7 @@ describe('injectResource', () => {
         expect(accounts.data()).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
     });
 
-    it('reacts to Signal key changes and aborts the previous unshared in-flight request', async () => {
+    it('reacts to Signal URL changes in shorthand mode and aborts the previous unshared request', async () => {
         const capturedSignals: AbortSignal[] = [];
         const resolvers: Array<(res: RawResponse) => void> = [];
 
@@ -76,13 +73,7 @@ describe('injectResource', () => {
 
         const accountId = signal('acc-1');
         const detail = TestBed.runInInjectionContext(() =>
-            injectResource(
-                () => `/accounts/${accountId()}`,
-                async (http, abortSignal) => {
-                    const res = await http.get<{ id: string }>(`/accounts/${accountId()}`, { signal: abortSignal });
-                    return res.data;
-                },
-            ),
+            injectResource<{ id: string }>(() => `/accounts/${accountId()}`),
         );
 
         TestBed.tick();

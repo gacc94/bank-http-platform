@@ -12,12 +12,12 @@ export type HttpPlatformFeature =
  * Each interceptor runs inside the Angular `EnvironmentInjector` context,
  * allowing `inject(...)` calls inside interceptors without `NG0203`.
  */
-export function withInterceptors(interceptors: readonly HttpInterceptor[]): HttpPlatformFeature {
+export function withHttpInterceptors(interceptors: readonly HttpInterceptor[]): HttpPlatformFeature {
     return { kind: 'interceptors', interceptors: [...interceptors] };
 }
 
 /** Configures default idempotent retry policy for transient network/gateway errors. */
-export function withRetry(retry: RetryConfig): HttpPlatformFeature {
+export function withHttpRetry(retry: RetryConfig): HttpPlatformFeature {
     return { kind: 'retry', retry };
 }
 
@@ -26,7 +26,7 @@ export function withRetry(retry: RetryConfig): HttpPlatformFeature {
  * before they reach callers (executed inside Angular's `EnvironmentInjector` so
  * `inject(...)` works). Multiple mappers compose in registration order.
  */
-export function withErrorMapper(mapper: (error: HttpError) => HttpError): HttpPlatformFeature {
+export function withHttpErrorMapper(mapper: (error: HttpError) => HttpError): HttpPlatformFeature {
     return { kind: 'errorMapper', mapper };
 }
 
@@ -36,7 +36,7 @@ export function withErrorMapper(mapper: (error: HttpError) => HttpError): HttpPl
  * `EnvironmentInjector` so `inject(...)` works safely; multiple handlers run
  * sequentially with isolated error boundaries.
  */
-export function withErrorHandler(handler: (error: HttpError) => void | Promise<void>): HttpPlatformFeature {
+export function withHttpErrorHandler(handler: (error: HttpError) => void | Promise<void>): HttpPlatformFeature {
     return { kind: 'errorHandler', handler };
 }
 

@@ -34,7 +34,7 @@ Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering
 ### 2.1 `@bank/http-angular`
 
 - **Dependencias**: `@bank/http-core` en `dependencies` (`workspace:*`) y `@angular/core` (`>=20.0.0`) en `peerDependencies`.
-- **Provider y features**: `provideHttpPlatform(config | instance | factory, ...features)` usando `makeEnvironmentProviders` y `useFactory`, junto con `withInterceptors`, `withRetry`, `withErrorMapper` y `withErrorHandler` (ejecutados en `runInInjectionContext`).
+- **Provider y features**: `provideHttpPlatform(config | instance | factory, ...features)` usando `makeEnvironmentProviders` y `useFactory`, junto con `withHttpInterceptors`, `withHttpRetry`, `withHttpErrorMapper` y `withHttpErrorHandler` (ejecutados en `runInInjectionContext`).
 - **APIs reactivas basadas en Signals (superficie v1 minimalista)**:
     - `injectResource<T>(keyOrFn, fetcher, options?)` → `HttpResourceRef<T>`: soporta clave fija o función reactiva de Signals, cancelando peticiones previas en `effect` `onCleanup` solo cuando `!resource.hasObservers`.
     - `injectMutation<TVars, TData>(fn, options?)` → `HttpMutationRef<TVars, TData>`: expone `data`, `error`, `isPending`, `isSuccess`, `isError`, `mutate()`, `mutateAsync()` y `reset()` con invalidación automática.

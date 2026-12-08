@@ -8,7 +8,7 @@ import {
     injectPlatformClient,
     isPlatformClient,
     provideHttpPlatform,
-    withRetry,
+    withHttpRetry,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
@@ -93,7 +93,7 @@ describe('provideHttpPlatform & DI tokens', () => {
         const externalClient = createPlatformClient({ transport: okTransport() });
 
         TestBed.configureTestingModule({
-            providers: [provideHttpPlatform(externalClient, withRetry({ maxAttempts: 2 }))],
+            providers: [provideHttpPlatform(externalClient, withHttpRetry({ maxAttempts: 2 }))],
         });
 
         expect(() => TestBed.runInInjectionContext(() => injectPlatformClient())).toThrow(

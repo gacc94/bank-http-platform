@@ -1,14 +1,25 @@
 // Angular DI & provider configuration
-export { withErrorHandler, withErrorMapper, withInterceptors, withRetry, type HttpPlatformFeature } from './features';
+export {
+    withHttpErrorHandler,
+    withHttpErrorMapper,
+    withHttpInterceptors,
+    withHttpRetry,
+    type HttpPlatformFeature,
+} from './features';
 export { provideHttpPlatform, type HttpPlatformInput } from './provide';
 export { HTTP_PLATFORM_CLIENT, injectApiClient, injectPlatformClient } from './tokens';
 
 // Angular Signals reactive primitives
 export { injectHttpLoading, type InjectLoadingOptions } from './inject-loading';
 export { injectMutation, type HttpMutationRef, type InjectMutationOptions } from './inject-mutation';
-export { injectResource, type HttpResourceRef, type InjectResourceOptions } from './inject-resource';
+export {
+    injectResource,
+    type HttpResourceRef,
+    type InjectResourceOptions,
+    type ResourceFetcherFn,
+} from './inject-resource';
 
-// Curated re-exports from @bank/http-core so Angular apps only need @bank/http-angular
+// Curated re-exports from @bank/http-core (aliased where Angular exports a homonym)
 export {
     HttpError,
     PlatformClient,
@@ -18,13 +29,13 @@ export {
     type ApiClient,
     type HttpClientConfig,
     type HttpErrorCode,
-    type HttpInterceptor,
+    type HttpInterceptor as HttpPlatformInterceptor,
     type HttpMethod,
-    type HttpResponse,
+    type HttpResponse as HttpPlatformResponse,
     type HttpTransport,
     type LoadingSnapshot,
-    type MutationState,
-    type MutationStatus,
+    type MutationState as HttpMutationState,
+    type MutationStatus as HttpMutationStatus,
     type NormalizedRequest,
     type PlatformMutationOptions,
     type QueryParamValue,
@@ -32,7 +43,7 @@ export {
     type RawResponse,
     type RequestOptions,
     type ResourceKey,
-    type ResourceState,
-    type ResourceStatus,
+    type ResourceState as HttpResourceState,
+    type ResourceStatus as HttpResourceStatus,
     type RetryConfig,
 } from '@bank/http-core';

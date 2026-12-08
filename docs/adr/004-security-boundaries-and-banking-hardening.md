@@ -62,4 +62,4 @@ export function createXsrfInterceptor(options: {
 ## Consecuencias
 
 - **Positivas:** Fronteras de seguridad auditables, soporte nativo para arquitecturas BFF con cookies `HttpOnly` (`credentials: 'include'`), protección estructural contra _prototype pollution_, doble envío de `POST` y fuga entre sesiones.
-- **Trade-offs:** Los equipos que usen cookies `HttpOnly` con patrón Double-Submit deben registrar su interceptor XSRF en la configuración de plataforma (`provideHttpPlatform(..., withInterceptors([createXsrfInterceptor(...)]))` o `createPlatformClient({ interceptors: [...] })`).
+- **Trade-offs:** Los equipos que usen cookies `HttpOnly` con patrón Double-Submit deben registrar su interceptor XSRF en la configuración de plataforma (`provideHttpPlatform(..., withHttpInterceptors([createXsrfInterceptor(...)]))` o `createPlatformClient({ interceptors: [...] })`).

@@ -183,7 +183,7 @@ bank-http-platform/
 │   ├── http-angular/                       # @bank/http-angular (peer: @angular/core >=20, dep: @bank/http-core)
 │   │   ├── src/
 │   │   │   ├── tokens.ts                   # HTTP_PLATFORM_CLIENT, injectPlatformClient, injectApiClient
-│   │   │   ├── features.ts                 # withInterceptors, withRetry, withErrorMapper, withErrorHandler
+│   │   │   ├── features.ts                 # withHttpInterceptors, withHttpRetry, withHttpErrorMapper, withHttpErrorHandler
 │   │   │   ├── provide.ts                  # provideHttpPlatform(config | instance | factory, ...features)
 │   │   │   ├── inject-loading.ts           # injectHttpLoading (Signal<boolean> global)
 │   │   │   ├── inject-resource.ts          # injectResource -> HttpResourceRef (effect + untracked + !hasObservers)

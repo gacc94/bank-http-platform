@@ -3,14 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-    HttpError,
     createPlatformClient,
     injectApiClient,
     provideHttpPlatform,
-    withErrorHandler,
-    withErrorMapper,
-    withInterceptors,
-    withRetry,
+    withHttpErrorHandler,
+    withHttpErrorMapper,
+    withHttpInterceptors,
+    withHttpRetry,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
@@ -26,7 +25,7 @@ const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
 });
 
 describe('provideHttpPlatform composable features', () => {
-    it('executes withInterceptors inside the Angular injection context so inject() works asynchronously', async () => {
+    it('executes withHttpInterceptors inside the Angular injection context so inject() works asynchronously', async () => {
         const AUTH_TOKEN = new InjectionToken<string>('AUTH_TOKEN');
         const transport = okTransport();
 
@@ -35,7 +34,7 @@ describe('provideHttpPlatform composable features', () => {
                 { provide: AUTH_TOKEN, useValue: 'Bearer angular-di-token' },
                 provideHttpPlatform(
                     { baseUrl: 'http://bank.local/api', transport },
-                    withInterceptors([
+                    withHttpInterceptors([
                         async (req, next) => {
                             const token = inject(AUTH_TOKEN);
                             return next({
@@ -58,7 +57,7 @@ describe('provideHttpPlatform composable features', () => {
         );
     });
 
-    it('registers and automatically ejects withInterceptors on a pre-constructed PlatformClient', async () => {
+    it('registers and automatically ejects withHttpInterceptors on a pre-constructed PlatformClient', async () => {
         const transport = okTransport();
         const sharedClient = createPlatformClient({ baseUrl: 'http://bank.local/api', transport });
 
@@ -66,7 +65,7 @@ describe('provideHttpPlatform composable features', () => {
             providers: [
                 provideHttpPlatform(
                     sharedClient,
-                    withInterceptors([
+                    withHttpInterceptors([
                         (req, next) => next({ ...req, headers: { ...req.headers, 'X-Scoped': 'active' } }),
                     ]),
                 ),
@@ -112,7 +111,7 @@ describe('provideHttpPlatform composable features', () => {
         );
     });
 
-    it('applies withRetry policy to transient GET failures', async () => {
+    it('applies withHttpRetry policy to transient GET failures', async () => {
         let attempts = 0;
         const transport: HttpTransport = {
             send: async () => {
@@ -128,7 +127,7 @@ describe('provideHttpPlatform composable features', () => {
             providers: [
                 provideHttpPlatform(
                     { baseUrl: 'http://bank.local/api', transport },
-                    withRetry({ maxAttempts: 1, baseDelayMs: 0 }),
+                    withHttpRetry({ maxAttempts: 1, baseDelayMs: 0 }),
                 ),
             ],
         });
@@ -140,7 +139,7 @@ describe('provideHttpPlatform composable features', () => {
         expect(res.data).toEqual({ recovered: true });
     });
 
-    it('composes multiple withErrorMapper features with Angular DI support', async () => {
+    it('composes multiple withHttpErrorMapper features with Angular DI support', async () => {
         const PREFIX_TOKEN = new InjectionToken<string>('PREFIX_TOKEN');
         const transport: HttpTransport = {
             send: async () => ({
@@ -156,24 +155,8 @@ describe('provideHttpPlatform composable features', () => {
                 { provide: PREFIX_TOKEN, useValue: '[BCP]' },
                 provideHttpPlatform(
                     { baseUrl: 'http://bank.local/api', transport },
-                    withErrorMapper(
-                        (err) =>
-                            new HttpError({
-                                code: err.code,
-                                status: err.status,
-                                message: `${inject(PREFIX_TOKEN)} ${err.message}`,
-                                correlationId: err.correlationId,
-                            }),
-                    ),
-                    withErrorMapper(
-                        (err) =>
-                            new HttpError({
-                                code: err.code,
-                                status: err.status,
-                                message: `${err.message} (mapped)`,
-                                correlationId: err.correlationId,
-                            }),
-                    ),
+                    withHttpErrorMapper((err) => err.with({ message: `${inject(PREFIX_TOKEN)} ${err.message}` })),
+                    withHttpErrorMapper((err) => err.with({ message: `${err.message} (mapped)` })),
                 ),
             ],
         });
@@ -184,7 +167,7 @@ describe('provideHttpPlatform composable features', () => {
         });
     });
 
-    it('executes multiple withErrorHandler hooks inside DI context and isolates throwing handlers', async () => {
+    it('executes multiple withHttpErrorHandler hooks inside DI context and isolates throwing handlers', async () => {
         const LOGGER_TOKEN = new InjectionToken<(msg: string) => void>('LOGGER_TOKEN');
         const logged: string[] = [];
         const transport: HttpTransport = {
@@ -201,10 +184,10 @@ describe('provideHttpPlatform composable features', () => {
                 { provide: LOGGER_TOKEN, useValue: (msg: string) => logged.push(msg) },
                 provideHttpPlatform(
                     { baseUrl: 'http://bank.local/api', transport },
-                    withErrorHandler(() => {
+                    withHttpErrorHandler(() => {
                         throw new Error('first broken handler');
                     }),
-                    withErrorHandler((error) => {
+                    withHttpErrorHandler((error) => {
                         const log = inject(LOGGER_TOKEN);
                         log(`${error.status}:${error.message}`);
                     }),

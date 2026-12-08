@@ -44,10 +44,23 @@ export interface InjectResourceOptions {
     injector?: Injector;
 }
 
+export type ResourceFetcherFn<TData> = (http: ApiClient, signal: AbortSignal) => Promise<TData>;
+
 /**
- * Connects a shared `PlatformClient` `Resource<TData>` to Angular Signals.
- * Accepts either a static `ResourceKey` or a reactive function that reads Signals;
- * returning `null` or `undefined` skips fetching cleanly without triggering a request.
+ * Shorthand `GET` resource: derives the cache key directly from the URL (static
+ * or reactive Signal function) and unwraps `response.data`, avoiding URL
+ * duplication between key and fetcher. Returning `null`, `undefined`, or an
+ * empty string skips fetching cleanly.
+ */
+export function injectResource<TData>(
+    urlOrFn: string | null | undefined | (() => string | null | undefined),
+    options?: InjectResourceOptions,
+): HttpResourceRef<TData>;
+
+/**
+ * Connects a shared `PlatformClient` `Resource<TData>` with a custom fetcher to
+ * Angular Signals (for tuple keys with filter objects, payload transformations,
+ * or composed requests).
  *
  * Uses `effect()` + `untracked()` so multiple components observing the same key
  * share one cached `Resource` instance (and never abort each other's in-flight
@@ -56,9 +69,19 @@ export interface InjectResourceOptions {
  */
 export function injectResource<TData>(
     keyOrFn: ResourceKey | null | undefined | (() => ResourceKey | null | undefined),
-    fetcher: (http: ApiClient, signal: AbortSignal) => Promise<TData>,
-    options: InjectResourceOptions = {},
+    fetcher: ResourceFetcherFn<TData>,
+    options?: InjectResourceOptions,
+): HttpResourceRef<TData>;
+
+export function injectResource<TData>(
+    keyOrFn: ResourceKey | null | undefined | (() => ResourceKey | null | undefined),
+    fetcherOrOptions?: ResourceFetcherFn<TData> | InjectResourceOptions,
+    maybeOptions?: InjectResourceOptions,
 ): HttpResourceRef<TData> {
+    const customFetcher = typeof fetcherOrOptions === 'function' ? fetcherOrOptions : undefined;
+    const options: InjectResourceOptions =
+        (typeof fetcherOrOptions === 'function' ? maybeOptions : fetcherOrOptions) ?? {};
+
     let injector: Injector;
     if (options.injector) {
         injector = options.injector;
@@ -79,13 +102,30 @@ export function injectResource<TData>(
             // Perform subscription, state syncing, and fetch trigger inside `untracked`
             // so signal writes or core reads never create feedback loops.
             untracked(() => {
-                if (resolvedKey === null || resolvedKey === undefined) {
+                if (
+                    resolvedKey === null ||
+                    resolvedKey === undefined ||
+                    (!customFetcher && typeof resolvedKey === 'string' && resolvedKey.trim().length === 0)
+                ) {
                     activeResource = undefined;
                     stateSignal.set(IDLE_RESOURCE_STATE);
                     return;
                 }
 
-                const resource = client.resource<TData>(resolvedKey, fetcher);
+                let effectiveFetcher: ResourceFetcherFn<TData>;
+                if (customFetcher) {
+                    effectiveFetcher = customFetcher;
+                } else if (typeof resolvedKey === 'string') {
+                    const url = resolvedKey;
+                    effectiveFetcher = async (http, abortSignal) => {
+                        const response = await http.get<TData>(url, { signal: abortSignal });
+                        return response.data;
+                    };
+                } else {
+                    throw new TypeError('injectResource() requires a fetcher function when using a tuple ResourceKey.');
+                }
+
+                const resource = client.resource<TData>(resolvedKey, effectiveFetcher);
                 activeResource = resource;
                 stateSignal.set(resource.getSnapshot());
 
