@@ -151,7 +151,9 @@ bank-http-platform/
 │   └── adr/                                # Architecture Decision Records (ADRs)
 │       ├── 001-headless-core-and-adapters.md
 │       ├── 002-fetch-transport-and-resilience.md
-│       └── 003-versioning-and-evolution.md
+│       ├── 003-versioning-and-evolution.md
+│       ├── 004-security-boundaries-and-banking-hardening.md
+│       └── 005-angular-adapter-signals-and-di.md
 ├── packages/
 │   ├── http-core/                          # @bank/http-core (0 deps de UI, núcleo agnóstico)
 │   │   ├── src/
@@ -180,12 +182,14 @@ bank-http-platform/
 │   │   └── package.json
 │   ├── http-angular/                       # @bank/http-angular (peer: @angular/core, dep: @bank/http-core)
 │   │   ├── src/
-│   │   │   ├── provide.ts                  # provideHttpPlatform(config | instance | factory)
-│   │   │   ├── inject-resource.ts          # injectResource (effect + untracked + onCleanup)
-│   │   │   ├── inject-mutation.ts          # injectMutation (mutate seguro + mutateAsync)
-│   │   │   ├── inject-http.ts              # injectHttpGet, injectHttpPost/Put/Delete, injectHttpLoading
-│   │   │   └── index.ts
-│   │   ├── tests/                          # Tests con Angular TestBed (Signals + DestroyRef)
+│   │   │   ├── tokens.ts                   # HTTP_PLATFORM_CLIENT, injectPlatformClient, injectApiClient
+│   │   │   ├── features.ts                 # withInterceptors, withRetry, withErrorMapper, withErrorHandler, withCredentials, withHeaders
+│   │   │   ├── provide.ts                  # provideHttpPlatform(config | instance | factory, ...features)
+│   │   │   ├── inject-loading.ts           # injectHttpLoading, injectHttpLoadingState
+│   │   │   ├── inject-resource.ts          # injectResource, injectHttpGet (estático y reactivo con Signals)
+│   │   │   ├── inject-mutation.ts          # injectMutation, injectHttpPost, injectHttpPut, injectHttpDelete
+│   │   │   └── index.ts                    # Barrel público + re-exports curados del core
+│   │   ├── tests/unit/                     # Tests con Angular TestBed zoneless (Signals + DestroyRef)
 │   │   └── package.json
 │   └── http-react/                         # @bank/http-react (peer: react, dep: @bank/http-core)
 │       ├── src/

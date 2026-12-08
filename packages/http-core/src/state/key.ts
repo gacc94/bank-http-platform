@@ -10,8 +10,10 @@ import { normalizeRoutePath } from '../utils/url';
  *
  * Supported tuple segment values: JSON primitives (`string`, `number`, `boolean`,
  * `null`, `undefined`), `bigint`, `Date`, `RegExp`, `URLSearchParams`, `Array`,
- * `Map`, `Set`, and plain objects. Functions, symbols, circular references, and
- * arbitrary class instances throw a `TypeError` rather than colliding silently.
+ * `Map`, `Set`, and plain objects (arrays and built-ins are hashed by their
+ * canonical elements/value, ignoring extra expando properties). Functions,
+ * symbols, circular references, and arbitrary class instances throw a
+ * `TypeError` rather than colliding silently.
  */
 export type ResourceKey = string | readonly unknown[];
 
