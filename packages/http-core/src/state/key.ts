@@ -7,6 +7,11 @@ import { normalizeRoutePath } from '../utils/url';
  *   stays predictable.
  * - **Tuple keys** must be used whenever a resource depends on query parameters or
  *   filter objects (e.g. `['/accounts', { type: 'savings' }]`).
+ *
+ * Supported tuple segment values: JSON primitives (`string`, `number`, `boolean`,
+ * `null`, `undefined`), `bigint`, `Date`, `RegExp`, `URLSearchParams`, `Array`,
+ * `Map`, `Set`, and plain objects. Functions, symbols, circular references, and
+ * arbitrary class instances throw a `TypeError` rather than colliding silently.
  */
 export type ResourceKey = string | readonly unknown[];
 
@@ -18,10 +23,10 @@ export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
     }
 
     if (key.length > 0 && typeof key[0] === 'string') {
-        return [normalizeRoutePath(key[0]), ...key.slice(1).map((segment) => cloneKeyValue(segment))];
+        return [normalizeRoutePath(key[0]), ...key.slice(1).map((segment) => cloneKeyValue(segment, new WeakSet()))];
     }
 
-    return key.map((segment) => cloneKeyValue(segment));
+    return key.map((segment) => cloneKeyValue(segment, new WeakSet()));
 }
 
 /**
@@ -30,7 +35,7 @@ export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
  * resolve to the exact same cache entry instead of missing on key order.
  */
 export function hashResourceKey(key: ResourceKey): string {
-    return stableStringify(normalizeResourceKey(key));
+    return stableStringify(normalizeResourceKey(key), new WeakSet());
 }
 
 /**
@@ -59,7 +64,7 @@ export function matchesResourcePrefix(candidate: NormalizedResourceKey, prefix: 
             return false;
         }
 
-        if (stableStringify(candidateSegment) !== stableStringify(prefixSegment)) {
+        if (stableStringify(candidateSegment, new WeakSet()) !== stableStringify(prefixSegment, new WeakSet())) {
             return false;
         }
     }
@@ -67,9 +72,31 @@ export function matchesResourcePrefix(candidate: NormalizedResourceKey, prefix: 
     return true;
 }
 
-function stableStringify(value: unknown): string {
+function isPlainObject(value: object): value is Record<string, unknown> {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === null || prototype === Object.prototype;
+}
+
+function assertSupportedScalar(value: unknown): void {
+    if (typeof value === 'function' || typeof value === 'symbol') {
+        throw new TypeError(`Unsupported ${typeof value} value in resource key`);
+    }
+}
+
+function assertUnsupportedObject(value: object): never {
+    const constructorName = (value as { constructor?: { name?: string } }).constructor?.name ?? 'Object';
+    throw new TypeError(`Unsupported non-plain object in resource key: ${constructorName}`);
+}
+
+function stableStringify(value: unknown, seen: WeakSet<object>): string {
+    assertSupportedScalar(value);
+
     if (value === undefined) {
         return '__undefined__';
+    }
+
+    if (typeof value === 'bigint') {
+        return `__bigint__:${value.toString()}`;
     }
 
     if (typeof value === 'number' && !Number.isFinite(value)) {
@@ -80,39 +107,60 @@ function stableStringify(value: unknown): string {
         return JSON.stringify(value);
     }
 
-    if (Array.isArray(value)) {
-        return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+    if (seen.has(value)) {
+        throw new TypeError('Resource key cannot contain circular references');
     }
 
-    if (value instanceof Date) {
-        return `__date__:${Number.isNaN(value.getTime()) ? 'Invalid' : value.toISOString()}`;
+    seen.add(value);
+    try {
+        if (Array.isArray(value)) {
+            return `[${value.map((item) => stableStringify(item, seen)).join(',')}]`;
+        }
+
+        if (value instanceof Date) {
+            return `__date__:${Number.isNaN(value.getTime()) ? 'Invalid' : value.toISOString()}`;
+        }
+
+        if (value instanceof RegExp) {
+            return `__regexp__:${value.toString()}`;
+        }
+
+        if (value instanceof URLSearchParams) {
+            // Sort stably by parameter name (matching standard `URLSearchParams.prototype.sort()`)
+            // so key order is normalized while preserving relative order for repeated keys.
+            const entries = Array.from(value.entries())
+                .toSorted(([keyA], [keyB]) => (keyA < keyB ? -1 : keyA > keyB ? 1 : 0))
+                .map(([k, v]) => `[${JSON.stringify(k)},${JSON.stringify(v)}]`);
+            return `__searchparams__:[${entries.join(',')}]`;
+        }
+
+        if (value instanceof Map) {
+            const entries = Array.from(value.entries())
+                .map(([k, v]) => `[${stableStringify(k, seen)},${stableStringify(v, seen)}]`)
+                .toSorted();
+            return `__map__:[${entries.join(',')}]`;
+        }
+
+        if (value instanceof Set) {
+            const items = Array.from(value.values())
+                .map((item) => stableStringify(item, seen))
+                .toSorted();
+            return `__set__:[${items.join(',')}]`;
+        }
+
+        if (!isPlainObject(value)) {
+            assertUnsupportedObject(value);
+        }
+
+        const sortedKeys = Object.keys(value).toSorted();
+        const entries = sortedKeys
+            .filter((key) => value[key] !== undefined)
+            .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key], seen)}`);
+
+        return `{${entries.join(',')}}`;
+    } finally {
+        seen.delete(value);
     }
-
-    if (value instanceof RegExp) {
-        return `__regexp__:${value.toString()}`;
-    }
-
-    if (value instanceof Map) {
-        const entries = Array.from(value.entries())
-            .map(([k, v]) => `[${stableStringify(k)},${stableStringify(v)}]`)
-            .toSorted();
-        return `__map__:[${entries.join(',')}]`;
-    }
-
-    if (value instanceof Set) {
-        const items = Array.from(value.values())
-            .map((item) => stableStringify(item))
-            .toSorted();
-        return `__set__:[${items.join(',')}]`;
-    }
-
-    const record = value as Record<string, unknown>;
-    const sortedKeys = Object.keys(record).toSorted();
-    const entries = sortedKeys
-        .filter((key) => record[key] !== undefined)
-        .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`);
-
-    return `{${entries.join(',')}}`;
 }
 
 /**
@@ -120,42 +168,61 @@ function stableStringify(value: unknown): string {
  * caller-owned filter object after creating a resource can never desync cache
  * lookups or subsequent prefix invalidations.
  */
-function cloneKeyValue(value: unknown): unknown {
+function cloneKeyValue(value: unknown, seen: WeakSet<object>): unknown {
+    assertSupportedScalar(value);
+
     if (value === null || typeof value !== 'object') {
         return value;
     }
 
-    if (value instanceof Date) {
-        return new Date(value.getTime());
+    if (seen.has(value)) {
+        throw new TypeError('Resource key cannot contain circular references');
     }
 
-    if (value instanceof RegExp) {
-        return new RegExp(value.source, value.flags);
-    }
-
-    if (value instanceof Map) {
-        const cloned = new Map<unknown, unknown>();
-        for (const [k, v] of value.entries()) {
-            cloned.set(cloneKeyValue(k), cloneKeyValue(v));
+    seen.add(value);
+    try {
+        if (value instanceof Date) {
+            return new Date(value.getTime());
         }
-        return cloned;
-    }
 
-    if (value instanceof Set) {
-        const cloned = new Set<unknown>();
-        for (const item of value.values()) {
-            cloned.add(cloneKeyValue(item));
+        if (value instanceof RegExp) {
+            return new RegExp(value.source, value.flags);
         }
-        return cloned;
-    }
 
-    if (Array.isArray(value)) {
-        return value.map((item) => cloneKeyValue(item));
-    }
+        if (value instanceof URLSearchParams) {
+            return new URLSearchParams(value);
+        }
 
-    const copy = Object.create(null) as Record<string, unknown>;
-    for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
-        copy[key] = cloneKeyValue(entryValue);
+        if (value instanceof Map) {
+            const cloned = new Map<unknown, unknown>();
+            for (const [k, v] of value.entries()) {
+                cloned.set(cloneKeyValue(k, seen), cloneKeyValue(v, seen));
+            }
+            return cloned;
+        }
+
+        if (value instanceof Set) {
+            const cloned = new Set<unknown>();
+            for (const item of value.values()) {
+                cloned.add(cloneKeyValue(item, seen));
+            }
+            return cloned;
+        }
+
+        if (Array.isArray(value)) {
+            return value.map((item) => cloneKeyValue(item, seen));
+        }
+
+        if (!isPlainObject(value)) {
+            assertUnsupportedObject(value);
+        }
+
+        const copy = Object.create(null) as Record<string, unknown>;
+        for (const [key, entryValue] of Object.entries(value)) {
+            copy[key] = cloneKeyValue(entryValue, seen);
+        }
+        return copy;
+    } finally {
+        seen.delete(value);
     }
-    return copy;
 }

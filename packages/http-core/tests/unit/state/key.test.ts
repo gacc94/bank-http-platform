@@ -106,6 +106,57 @@ describe('hashResourceKey', () => {
         expect(normalized[3]).toEqual(/acc/g);
     });
 
+    it('distinguishes URLSearchParams and bigint segments from plain objects and strings', () => {
+        const paramsA = new URLSearchParams('type=DEBIT&page=1');
+        const paramsB = new URLSearchParams('page=1&type=DEBIT');
+        const emptyParams = new URLSearchParams();
+
+        expect(hashResourceKey(['/movements', paramsA])).toBe(hashResourceKey(['/movements', paramsB]));
+        expect(hashResourceKey(['/movements', emptyParams])).not.toBe(hashResourceKey(['/movements', {}]));
+        expect(hashResourceKey(['/movements', 42n])).not.toBe(hashResourceKey(['/movements', '42']));
+        expect(hashResourceKey(['/movements', 42n])).not.toBe(hashResourceKey(['/movements', 42]));
+
+        const normalized = normalizeResourceKey(['/movements', paramsA]);
+        paramsA.set('page', '99');
+        expect((normalized[1] as URLSearchParams).get('page')).toBe('1');
+    });
+
+    it('preserves relative order for repeated URLSearchParams keys while normalizing distinct key order', () => {
+        const orderA = new URLSearchParams('tag=debit&tag=credit&page=1');
+        const orderB = new URLSearchParams('page=1&tag=debit&tag=credit');
+        const reversed = new URLSearchParams('page=1&tag=credit&tag=debit');
+
+        expect(hashResourceKey(['/movements', orderA])).toBe(hashResourceKey(['/movements', orderB]));
+        expect(hashResourceKey(['/movements', orderA])).not.toBe(hashResourceKey(['/movements', reversed]));
+    });
+
+    it('allows shared non-cyclic object references inside the same tuple key', () => {
+        const shared = { currency: 'PEN' };
+
+        expect(hashResourceKey(['/movements', shared, shared])).toBe(
+            hashResourceKey(['/movements', { currency: 'PEN' }, { currency: 'PEN' }]),
+        );
+    });
+
+    it('rejects circular references with TypeError instead of overflowing the stack', () => {
+        const cyclic: Record<string, unknown> = { page: 1 };
+        cyclic['self'] = cyclic;
+
+        expect(() => normalizeResourceKey(['/movements', cyclic])).toThrow(TypeError);
+        expect(() => hashResourceKey(['/movements', cyclic])).toThrow('circular');
+    });
+
+    it('rejects functions, symbols, and unsupported class instances with TypeError instead of colliding', () => {
+        class CustomFilter {
+            readonly page = 1;
+        }
+
+        expect(() => hashResourceKey(['/movements', () => 'a'])).toThrow(TypeError);
+        expect(() => hashResourceKey(['/movements', Symbol('key')])).toThrow(TypeError);
+        expect(() => hashResourceKey(['/movements', new CustomFilter()])).toThrow(TypeError);
+        expect(() => hashResourceKey(['/movements', new WeakMap()])).toThrow(TypeError);
+    });
+
     it('distinguishes undefined tuple segments from null', () => {
         expect(hashResourceKey(['/movements', undefined])).not.toBe(hashResourceKey(['/movements', null]));
     });
