@@ -143,6 +143,29 @@ describe('PlatformClient resource cache & invalidation', () => {
         unsubscribe();
     });
 
+    it('keeps tuple invalidation reliable even if the caller mutates the filter object later', async () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+        let calls = 0;
+        const filter = { page: 1, nested: { type: 'DEBIT' } };
+
+        const resource = client.resource(['/movements', filter], async () => {
+            calls += 1;
+            return calls;
+        });
+        const unsubscribe = resource.subscribe(() => {});
+        await resource.fetch();
+
+        // Caller mutates the original filter reference after registering the resource.
+        filter.page = 99;
+        filter.nested.type = 'CREDIT';
+
+        await client.invalidate(['/movements', { page: 1, nested: { type: 'DEBIT' } }]);
+
+        expect(calls).toBe(2);
+        expect(resource.getSnapshot().data).toBe(2);
+        unsubscribe();
+    });
+
     it('forwards onCallbackError from PlatformClient.mutation options when post-success callbacks throw', async () => {
         const client = createPlatformClient({ transport: dummyTransport });
         const callbackFailure = new Error('toast render failed');

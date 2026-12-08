@@ -15,6 +15,16 @@ describe('normalizeResourceKey', () => {
     it('preserves tuple keys whose first segment is non-string', () => {
         expect(normalizeResourceKey([42, 'detail'])).toEqual([42, 'detail']);
     });
+
+    it('snapshots nested objects, arrays, and Dates so later caller mutations do not alter the normalized key', () => {
+        const filter = { tags: ['vip'], since: new Date('2026-01-15T10:00:00.000Z') };
+        const normalized = normalizeResourceKey(['/movements', filter]);
+
+        filter.tags.push('mutated');
+        filter.since.setUTCFullYear(2030);
+
+        expect(normalized).toEqual(['/movements', { tags: ['vip'], since: new Date('2026-01-15T10:00:00.000Z') }]);
+    });
 });
 
 describe('hashResourceKey', () => {

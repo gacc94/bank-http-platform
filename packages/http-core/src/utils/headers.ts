@@ -15,7 +15,7 @@ export function mergeHeaders(...sources: ReadonlyArray<Record<string, string> | 
         }
     }
 
-    const result: Record<string, string> = {};
+    const result = Object.create(null) as Record<string, string>;
     for (const [originalName, value] of entries.values()) {
         result[originalName] = value;
     }

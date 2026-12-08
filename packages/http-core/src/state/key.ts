@@ -18,10 +18,10 @@ export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
     }
 
     if (key.length > 0 && typeof key[0] === 'string') {
-        return [normalizeRoutePath(key[0]), ...key.slice(1)];
+        return [normalizeRoutePath(key[0]), ...key.slice(1).map((segment) => cloneKeyValue(segment))];
     }
 
-    return [...key];
+    return key.map((segment) => cloneKeyValue(segment));
 }
 
 /**
@@ -95,4 +95,29 @@ function stableStringify(value: unknown): string {
         .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`);
 
     return `{${entries.join(',')}}`;
+}
+
+/**
+ * Produces an isolated structural snapshot of key segments so mutating a
+ * caller-owned filter object after creating a resource can never desync cache
+ * lookups or subsequent prefix invalidations.
+ */
+function cloneKeyValue(value: unknown): unknown {
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+
+    if (value instanceof Date) {
+        return new Date(value.getTime());
+    }
+
+    if (Array.isArray(value)) {
+        return value.map((item) => cloneKeyValue(item));
+    }
+
+    const copy = Object.create(null) as Record<string, unknown>;
+    for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
+        copy[key] = cloneKeyValue(entryValue);
+    }
+    return copy;
 }

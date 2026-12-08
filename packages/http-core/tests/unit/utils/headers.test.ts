@@ -21,6 +21,16 @@ describe('mergeHeaders', () => {
 
         expect(merged).toEqual({ Accept: 'application/json' });
     });
+
+    it('preserves special keys like __proto__ without prototype pollution', () => {
+        const input = Object.create(null) as Record<string, string>;
+        input['__proto__'] = 'custom-value';
+
+        const merged = mergeHeaders(input);
+
+        expect(Object.hasOwn(merged, '__proto__')).toBe(true);
+        expect(merged['__proto__']).toBe('custom-value');
+    });
 });
 
 describe('hasHeaderCaseInsensitive', () => {
