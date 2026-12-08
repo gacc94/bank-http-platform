@@ -95,6 +95,17 @@ export function createHttpStatusError(raw: RawResponse, correlationId: string): 
 
 export function normalizeUnknownError(error: unknown, correlationId?: string): HttpError {
     if (isHttpError(error)) {
+        if (!error.correlationId && correlationId) {
+            return new HttpError({
+                code: error.code,
+                message: error.message,
+                status: error.status,
+                details: error.details,
+                correlationId,
+                retryable: error.retryable,
+                cause: error.cause ?? error,
+            });
+        }
         return error;
     }
 

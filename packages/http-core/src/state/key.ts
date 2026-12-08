@@ -65,6 +65,14 @@ export function matchesResourcePrefix(candidate: NormalizedResourceKey, prefix: 
 }
 
 function stableStringify(value: unknown): string {
+    if (value === undefined) {
+        return '__undefined__';
+    }
+
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+        return `__nonfinite__:${String(value)}`;
+    }
+
     if (value === null || typeof value !== 'object') {
         return JSON.stringify(value);
     }

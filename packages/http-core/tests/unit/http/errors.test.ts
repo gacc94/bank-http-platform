@@ -98,10 +98,36 @@ describe('createHttpStatusError', () => {
 });
 
 describe('normalizeUnknownError', () => {
-    it('returns the original HttpError untouched when already normalized', () => {
-        const original = new HttpError({ code: 'PARSE_ERROR', message: 'Invalid JSON' });
+    it('returns the original HttpError untouched when it already carries a correlationId', () => {
+        const original = new HttpError({
+            code: 'PARSE_ERROR',
+            message: 'Invalid JSON',
+            correlationId: 'corr-existing',
+        });
 
-        expect(normalizeUnknownError(original, 'ignored')).toBe(original);
+        expect(normalizeUnknownError(original, 'corr-fallback')).toBe(original);
+    });
+
+    it('attaches the fallback correlationId when an existing HttpError lacks one', () => {
+        const original = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 401,
+            message: 'Token expired',
+            details: { reason: 'expired' },
+            retryable: false,
+        });
+
+        const normalized = normalizeUnknownError(original, 'corr-req-1');
+
+        expect(normalized).not.toBe(original);
+        expect(normalized).toMatchObject({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 401,
+            message: 'Token expired',
+            details: { reason: 'expired' },
+            correlationId: 'corr-req-1',
+            retryable: false,
+        });
     });
 
     it('wraps native Error instances into UNKNOWN_ERROR preserving message and cause', () => {

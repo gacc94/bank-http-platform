@@ -6,16 +6,14 @@ export type Listener = () => void;
  *
  * Uses a Push/Pull (External Store) model: `notify()` signals *that* state changed
  * without pushing payloads, and subscribers pull an immutable snapshot via
- * `getSnapshot()`. This contract maps 1:1 to React's `useSyncExternalStore`,
- * Angular Signals (`signal` + `DestroyRef`), and Vue refs without coupling the
- * core to any UI library.
+ * `getSnapshot()`. This contract lets any thin adapter connect to core state with
+ * referential stability and zero coupling to a specific UI runtime.
  */
 export class Subscribable {
     protected readonly listeners = new Set<Listener>();
 
     constructor() {
-        // Bound once so `store.subscribe` can be passed directly as a callback
-        // (e.g. `useSyncExternalStore(resource.subscribe, resource.getSnapshot)`).
+        // Bound once so `store.subscribe` can be passed directly as a detached callback.
         this.subscribe = this.subscribe.bind(this);
     }
 

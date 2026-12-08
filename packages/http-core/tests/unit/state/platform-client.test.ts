@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApiClient, createPlatformClient, isPlatformClient, type HttpTransport } from '../../../src/index';
+import {
+    createApiClient,
+    createPlatformClient,
+    isPlatformClient,
+    type HttpTransport,
+    type MutationCallbackPhase,
+} from '../../../src/index';
 
 const dummyTransport: HttpTransport = {
     send: async () => ({
@@ -135,6 +141,22 @@ describe('PlatformClient resource cache & invalidation', () => {
         expect(callCount).toBe(2);
         expect(movements.getSnapshot().data).toEqual(['mov-1', 'mov-new']);
         unsubscribe();
+    });
+
+    it('forwards onCallbackError from PlatformClient.mutation options when post-success callbacks throw', async () => {
+        const client = createPlatformClient({ transport: dummyTransport });
+        const callbackFailure = new Error('toast render failed');
+        const onCallbackError = vi.fn<(error: unknown, phase: MutationCallbackPhase, vars: string) => void>();
+
+        const mutation = client.mutation<string, string>(async () => 'created', {
+            onSuccess: () => {
+                throw callbackFailure;
+            },
+            onCallbackError,
+        });
+
+        await expect(mutation.mutateAsync('mov-1')).resolves.toBe('created');
+        expect(onCallbackError).toHaveBeenCalledWith(callbackFailure, 'onSuccess', 'mov-1');
     });
 
     it('cancels active resources and purges the entire cache on clear() (logout hygiene)', async () => {

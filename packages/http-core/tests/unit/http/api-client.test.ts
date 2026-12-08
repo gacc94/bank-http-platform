@@ -238,6 +238,33 @@ describe('createApiClient', () => {
         });
     });
 
+    it('attaches the request correlationId when an interceptor throws an HttpError without one', async () => {
+        const onError = vi.fn<(error: HttpError) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => 'corr-req-42',
+            transport: okTransport(),
+            interceptors: [
+                () => {
+                    throw new HttpError({
+                        code: 'HTTP_CLIENT_ERROR',
+                        status: 401,
+                        message: 'Session expired',
+                    });
+                },
+            ],
+            onError,
+        });
+
+        await expect(client.get('/accounts')).rejects.toMatchObject({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 401,
+            message: 'Session expired',
+            correlationId: 'corr-req-42',
+        });
+        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ correlationId: 'corr-req-42' }));
+    });
+
     it('allows disabling instance-level retries per request via retry: false', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 503,

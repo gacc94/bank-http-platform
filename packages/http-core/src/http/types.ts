@@ -70,8 +70,7 @@ export interface HttpTransport {
 export type NextFn = (request: NormalizedRequest) => Promise<HttpResponse<unknown>>;
 
 /**
- * Onion-style middleware interceptor matching modern Angular `HttpInterceptorFn`
- * and Fetch middleware conventions. A single function can mutate outgoing
+ * Onion-style HTTP middleware interceptor. A single function can mutate outgoing
  * headers before `next(req)`, inspect/measure responses after `await next(req)`,
  * or recover from errors (such as refreshing an expired token on 401).
  */

@@ -38,6 +38,21 @@ describe('hashResourceKey', () => {
 
         expect(hashResourceKey(['/movements', { from: dateA }])).toBe(hashResourceKey(['/movements', { from: dateB }]));
     });
+
+    it('distinguishes non-finite numbers from null and string literals to prevent cache collisions', () => {
+        const withNull = hashResourceKey(['/movements', { page: null }]);
+        const withNaN = hashResourceKey(['/movements', { page: Number.NaN }]);
+        const withNaNString = hashResourceKey(['/movements', { page: 'NaN' }]);
+        const withInfinity = hashResourceKey(['/movements', { page: Number.POSITIVE_INFINITY }]);
+        const withNegInfinity = hashResourceKey(['/movements', { page: Number.NEGATIVE_INFINITY }]);
+
+        const uniqueHashes = new Set([withNull, withNaN, withNaNString, withInfinity, withNegInfinity]);
+        expect(uniqueHashes.size).toBe(5);
+    });
+
+    it('distinguishes undefined tuple segments from null', () => {
+        expect(hashResourceKey(['/movements', undefined])).not.toBe(hashResourceKey(['/movements', null]));
+    });
 });
 
 describe('matchesResourcePrefix', () => {

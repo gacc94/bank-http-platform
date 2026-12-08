@@ -1,5 +1,4 @@
 import { createApiClient } from '../http/api-client';
-import type { HttpError } from '../http/errors';
 import type { ApiClient, HttpClientConfig } from '../http/types';
 import {
     hashResourceKey,
@@ -8,7 +7,7 @@ import {
     type NormalizedResourceKey,
     type ResourceKey,
 } from './key';
-import { Mutation } from './mutation';
+import { Mutation, type MutationCallbacks } from './mutation';
 import { Resource } from './resource';
 
 interface ResourceEntry {
@@ -16,15 +15,13 @@ interface ResourceEntry {
     readonly resource: Resource<unknown>;
 }
 
-export interface PlatformMutationOptions<TVars, TData> {
+export interface PlatformMutationOptions<TVars, TData> extends MutationCallbacks<TVars, TData> {
     /**
      * Route or tuple prefixes invalidated automatically after the mutation
      * succeeds (e.g. `['/movements']` refreshes both `'/movements'` and
      * `'/movements/42'` when observed).
      */
     invalidates?: readonly ResourceKey[];
-    onSuccess?: (data: TData, variables: TVars) => void | Promise<void>;
-    onError?: (error: HttpError, variables: TVars) => void | Promise<void>;
 }
 
 // Branded with `Symbol.for` so `isPlatformClient()` stays safe across dual
@@ -33,7 +30,7 @@ const PLATFORM_CLIENT_SYMBOL = Symbol.for('@bank/http-core.platform-client');
 
 /**
  * Central orchestrator pairing an isolated `ApiClient` with an in-memory
- * `Resource` cache and `Mutation` factory (analogous to TanStack's `QueryClient`).
+ * `Resource` cache and `Mutation` factory.
  *
  * Never instantiated as a module-level singleton so independent microfrontends
  * or SSR requests never leak data across user sessions.
@@ -87,6 +84,7 @@ export class PlatformClient {
                 await options.onSuccess?.(data, variables);
             },
             onError: options.onError,
+            onCallbackError: options.onCallbackError,
         });
     }
 

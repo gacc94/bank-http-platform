@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { HttpError, Mutation } from '../../../src/index';
+import { HttpError, Mutation, type MutationCallbackPhase } from '../../../src/index';
 
 describe('Mutation', () => {
     it('starts in idle state', () => {
@@ -113,6 +113,60 @@ describe('Mutation', () => {
 
         await expect(mutation.mutateAsync('payload')).rejects.toBe(failure);
         expect(mutation.getSnapshot().error).toBe(failure);
+    });
+
+    it('reports onSuccess callback failures to onCallbackError while keeping success state', async () => {
+        const callbackFailure = new Error('post-success UI hook failed');
+        const onCallbackError = vi.fn<(error: unknown, phase: MutationCallbackPhase, vars: string) => void>();
+        const mutation = new Mutation<string, { id: string }>(async () => ({ id: 'mov-101' }), {
+            onSuccess: () => {
+                throw callbackFailure;
+            },
+            onCallbackError,
+        });
+
+        const data = await mutation.mutateAsync('transfer-1');
+
+        expect(data).toEqual({ id: 'mov-101' });
+        expect(mutation.getSnapshot().status).toBe('success');
+        expect(onCallbackError).toHaveBeenCalledWith(callbackFailure, 'onSuccess', 'transfer-1');
+    });
+
+    it('reports onError callback failures to onCallbackError while preserving the original HttpError', async () => {
+        const failure = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            message: 'Insufficient funds',
+        });
+        const callbackFailure = new Error('async telemetry failed');
+        const onCallbackError = vi.fn<(error: unknown, phase: MutationCallbackPhase, vars: string) => void>();
+        const mutation = new Mutation<string, void>(() => Promise.reject(failure), {
+            onError: async () => {
+                await Promise.resolve();
+                throw callbackFailure;
+            },
+            onCallbackError,
+        });
+
+        await expect(mutation.mutateAsync('transfer-2')).rejects.toBe(failure);
+        expect(onCallbackError).toHaveBeenCalledWith(callbackFailure, 'onError', 'transfer-2');
+    });
+
+    it('isolates errors thrown by onCallbackError itself so the mutation outcome stays intact', async () => {
+        const mutation = new Mutation<string, { id: string }>(async () => ({ id: 'mov-102' }), {
+            onSuccess: () => {
+                throw new Error('ui error');
+            },
+            onCallbackError: async () => {
+                await Promise.resolve();
+                throw new Error('telemetry itself failed');
+            },
+        });
+
+        const data = await mutation.mutateAsync('transfer-3');
+
+        expect(data).toEqual({ id: 'mov-102' });
+        expect(mutation.getSnapshot().status).toBe('success');
     });
 
     it('ignores stale completion when reset() is called mid-flight', async () => {

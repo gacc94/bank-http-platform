@@ -30,7 +30,7 @@ const INITIAL_STATE: ResourceState<never> = Object.freeze({
  * Centralizes request deduplication, stale-response protection (`requestVersion`),
  * real `AbortController` cancellation, and atomic shallow-immutable snapshots
  * (`Object.freeze` on the state container for `Object.is` referential stability
- * in Signals and `useSyncExternalStore`; payload `data` itself is not deep-frozen
+ * across external subscribers; payload `data` itself is not deep-frozen
  * to avoid runtime overhead on large collections).
  */
 export class Resource<TData> extends Subscribable {
@@ -77,7 +77,7 @@ export class Resource<TData> extends Subscribable {
         this.activeController = controller;
 
         this.commit({
-            status: this.state.data === undefined ? 'loading' : this.state.status,
+            status: this.state.data === undefined ? 'loading' : 'success',
             data: this.state.data,
             error: undefined,
             isFetching: true,
@@ -169,9 +169,9 @@ export class Resource<TData> extends Subscribable {
 
         if (this.state.isFetching) {
             this.commit({
-                status: this.state.data === undefined ? 'idle' : this.state.status,
+                status: this.state.data === undefined ? 'idle' : 'success',
                 data: this.state.data,
-                error: this.state.error,
+                error: undefined,
                 isFetching: false,
             });
         }

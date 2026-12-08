@@ -46,6 +46,7 @@ export {
 } from './state/key';
 export {
     Mutation,
+    type MutationCallbackPhase,
     type MutationCallbacks,
     type MutationFn,
     type MutationState,

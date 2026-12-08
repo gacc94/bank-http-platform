@@ -105,7 +105,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                     mapped = normalized;
                 }
             }
-            // Intentional cancellation (unmount, route change, or TanStack Query abort)
+            // Intentional cancellation (component unmount, route change, or explicit abort)
             // is normal control flow and must not trigger global error alerts/logging.
             if (mapped.code !== 'ABORTED_ERROR') {
                 try {

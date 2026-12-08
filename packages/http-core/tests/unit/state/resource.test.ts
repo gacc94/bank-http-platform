@@ -198,6 +198,50 @@ describe('Resource', () => {
         });
     });
 
+    it('transitions back to success with previous data when a retry after failure is cancelled', async () => {
+        let attempt = 0;
+        const resource = new Resource<string>((signal) => {
+            attempt += 1;
+            if (attempt === 1) {
+                return Promise.resolve('cached-accounts');
+            }
+            if (attempt === 2) {
+                return Promise.reject(
+                    new HttpError({ code: 'HTTP_SERVER_ERROR', status: 503, message: 'Temporary outage' }),
+                );
+            }
+            return new Promise<string>((_, reject) => {
+                signal.addEventListener('abort', () => {
+                    reject(new HttpError({ code: 'ABORTED_ERROR', message: 'Aborted' }));
+                });
+            });
+        });
+
+        await resource.fetch();
+        await resource.fetch();
+        expect(resource.getSnapshot().status).toBe('error');
+        expect(resource.getSnapshot().data).toBe('cached-accounts');
+        expect(resource.getSnapshot().error?.status).toBe(503);
+
+        const retryPromise = resource.fetch();
+        expect(resource.getSnapshot()).toEqual({
+            status: 'success',
+            data: 'cached-accounts',
+            error: undefined,
+            isFetching: true,
+        });
+
+        resource.cancel();
+        await retryPromise;
+
+        expect(resource.getSnapshot()).toEqual({
+            status: 'success',
+            data: 'cached-accounts',
+            error: undefined,
+            isFetching: false,
+        });
+    });
+
     it('cancels active work and restores initial idle state on reset()', async () => {
         const resource = new Resource<string>(async () => 'loaded');
         await resource.fetch();
