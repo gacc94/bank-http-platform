@@ -10,7 +10,14 @@ Monorepo de prueba técnica para **Frontend Platform Engineering**: librería re
 | **Consumidor A: Cuentas**     | Listar cuentas, consultar detalle y visualizar estados de carga y error.                                                                        |
 | **Consumidor B: Movimientos** | Listar movimientos, consultar detalle y registrar un movimiento simulado.                                                                       |
 
-El enunciado completo del desafío está en [docs/Caso_Tecnico_Frontend_Platform_Engineering.md](./docs/Caso_Tecnico_Frontend_Platform_Engineering.md).
+## Documentación
+
+| Documento                                                                                                  | Contenido                                                                                |
+| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [docs/architecture.md](./docs/architecture.md)                                                             | Arquitectura Headless Core + Thin Adapters, diagramas Mermaid y estructura de carpetas.  |
+| [docs/requirements.md](./docs/requirements.md)                                                             | Requerimientos funcionales, técnicos, criterios de aceptación y alcance.                 |
+| [docs/adr/](./docs/adr/)                                                                                   | Decisiones arquitectónicas (ADRs): core + adapters, transporte `fetch` y versionamiento. |
+| [docs/Caso_Tecnico_Frontend_Platform_Engineering.md](./docs/Caso_Tecnico_Frontend_Platform_Engineering.md) | Enunciado original del caso técnico.                                                     |
 
 ## Inicio rápido
 
@@ -33,9 +40,10 @@ pnpm build
 
 ```text
 bank-http-platform/
-├── packages/          # Librería core agnóstica y adaptadores por framework
-├── apps/              # Consumidores independientes (Cuentas y Movimientos)
-├── docs/              # Enunciado técnico y decisiones arquitectónicas (ADRs)
+├── packages/          # @bank/http-core, @bank/http-angular, @bank/http-react
+├── apps/              # Consumidores independientes (accounts-app, movements-app)
+├── services/          # API REST simulada (mock-api)
+├── docs/              # Arquitectura, requerimientos, ADRs y enunciado técnico
 ├── oxfmt.config.ts    # Formateo de código
 ├── oxlint.config.ts   # Linting y reglas de frontera arquitectónica
 ├── commitlint.config.ts

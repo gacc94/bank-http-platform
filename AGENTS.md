@@ -5,7 +5,9 @@ Guía breve para agentes trabajando en **bank-http-platform**.
 ## Contexto del proyecto
 
 - Especificación del caso técnico: `docs/Caso_Tecnico_Frontend_Platform_Engineering.md`.
-- Objetivo: construir una librería Frontend reutilizable en TypeScript para consumo REST (`GET`, `POST`, `PUT`, `DELETE`), manejo centralizado de errores y estados de carga, integrada en dos consumidores independientes (Cuentas y Movimientos).
+- Arquitectura y diagramas: `docs/architecture.md` (y ADRs en `docs/adr/`).
+- Requerimientos y criterios de aceptación: `docs/requirements.md`.
+- Objetivo: construir una librería Frontend reutilizable en TypeScript (`@bank/http-core`) con adaptadores finos (`@bank/http-angular`, `@bank/http-react`) para consumo REST (`GET`, `POST`, `PUT`, `DELETE`), manejo centralizado de errores y estados de carga, integrada en dos consumidores independientes (Cuentas y Movimientos).
 
 ## Reglas de arquitectura
 
