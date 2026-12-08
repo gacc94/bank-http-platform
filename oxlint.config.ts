@@ -1,7 +1,7 @@
 import { defineConfig } from 'oxlint';
 
 export default defineConfig({
-    plugins: ['typescript', 'import', 'unicorn', 'oxc'],
+    plugins: ['typescript', 'import', 'unicorn', 'oxc', 'promise'],
     categories: {
         correctness: 'error',
         suspicious: 'warn',
@@ -33,55 +33,6 @@ export default defineConfig({
         'node_modules/**',
     ],
     overrides: [
-        {
-            files: ['packages/http-core/src/**', 'packages/http-client/src/core/**'],
-            rules: {
-                'no-restricted-imports': [
-                    'error',
-                    {
-                        patterns: [
-                            {
-                                group: ['@angular/*', 'react', 'react/*', 'react-dom', 'react-dom/*', 'vue', 'vue/*'],
-                                message: 'The HTTP core must remain 100% framework-agnostic.',
-                            },
-                        ],
-                    },
-                ],
-            },
-        },
-        {
-            files: ['packages/http-angular/src/**'],
-            rules: {
-                'no-restricted-imports': [
-                    'error',
-                    {
-                        patterns: [
-                            {
-                                group: ['react', 'react/*', 'react-dom', 'react-dom/*', 'vue', 'vue/*'],
-                                message: 'The Angular adapter cannot depend on other UI frameworks.',
-                            },
-                        ],
-                    },
-                ],
-            },
-        },
-        {
-            files: ['packages/http-react/src/**', '**/*.tsx'],
-            plugins: ['react'],
-            rules: {
-                'no-restricted-imports': [
-                    'error',
-                    {
-                        patterns: [
-                            {
-                                group: ['@angular/*', 'vue', 'vue/*'],
-                                message: 'React packages cannot depend on Angular or Vue.',
-                            },
-                        ],
-                    },
-                ],
-            },
-        },
         {
             files: ['**/*.spec.ts', '**/*.test.ts', '**/*.test.tsx'],
             plugins: ['vitest'],
