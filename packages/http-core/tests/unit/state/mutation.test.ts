@@ -65,6 +65,56 @@ describe('Mutation', () => {
         });
     });
 
+    it('keeps success state and resolves data even when onSuccess callback throws after write', async () => {
+        const mutation = new Mutation<string, { id: string }>(async () => ({ id: 'mov-100' }), {
+            onSuccess: () => {
+                throw new Error('post-success UI hook failed');
+            },
+        });
+
+        const data = await mutation.mutateAsync('payload');
+
+        expect(data).toEqual({ id: 'mov-100' });
+        expect(mutation.getSnapshot()).toEqual({
+            status: 'success',
+            data: { id: 'mov-100' },
+            error: undefined,
+        });
+    });
+
+    it('preserves and rethrows the original HttpError even when onError callback throws', async () => {
+        const failure = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            message: 'Insufficient funds',
+        });
+        const mutation = new Mutation<string, void>(() => Promise.reject(failure), {
+            onError: () => {
+                throw new Error('broken toast');
+            },
+        });
+
+        await expect(mutation.mutateAsync('payload')).rejects.toBe(failure);
+        expect(mutation.getSnapshot().error).toBe(failure);
+    });
+
+    it('preserves the original HttpError without unhandled rejection when async onError rejects', async () => {
+        const failure = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            message: 'Insufficient funds',
+        });
+        const mutation = new Mutation<string, void>(() => Promise.reject(failure), {
+            onError: async () => {
+                await Promise.resolve();
+                throw new Error('async logger failed');
+            },
+        });
+
+        await expect(mutation.mutateAsync('payload')).rejects.toBe(failure);
+        expect(mutation.getSnapshot().error).toBe(failure);
+    });
+
     it('ignores stale completion when reset() is called mid-flight', async () => {
         let resolveSlow: ((value: string) => void) | undefined;
         const mutation = new Mutation<void, string>(

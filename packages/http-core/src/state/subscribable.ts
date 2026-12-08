@@ -44,8 +44,15 @@ export class Subscribable {
     }
 
     protected notify(): void {
-        for (const listener of this.listeners) {
-            listener();
+        // Snapshot the listener set and isolate each call so one throwing observer
+        // can never block sibling subscribers or abort state-setup callers like
+        // `LoadingManager.start()`.
+        for (const listener of Array.from(this.listeners)) {
+            try {
+                listener();
+            } catch {
+                // Observer errors are isolated from core state transitions.
+            }
         }
     }
 

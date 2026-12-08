@@ -236,6 +236,78 @@ describe('createApiClient', () => {
         });
     });
 
+    it('rethrows the original HttpError without unhandled rejection when async onError rejects', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 503,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { message: 'Upstream unavailable' },
+                }),
+            },
+            onError: async () => {
+                await Promise.resolve();
+                throw new Error('async telemetry failed');
+            },
+        });
+
+        await expect(client.get('/accounts')).rejects.toMatchObject({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Upstream unavailable',
+        });
+    });
+
+    it('normalizes correlationIdFactory failures and guarantees loading state is never left active', async () => {
+        const onError = vi.fn<(error: HttpError) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: okTransport(),
+            correlationIdFactory: () => {
+                throw new Error('crypto unavailable');
+            },
+            onError,
+        });
+
+        await expect(client.get('/accounts')).rejects.toMatchObject({
+            code: 'UNKNOWN_ERROR',
+            message: 'crypto unavailable',
+        });
+        expect(client.loading.getSnapshot().isLoading).toBe(false);
+        expect(client.loading.getSnapshot().pendingCount).toBe(0);
+        expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('normalizes raw errors from custom HttpTransport before invoking retry.shouldRetry', async () => {
+        let calls = 0;
+        const shouldRetry = vi.fn<(error: HttpError, attempt: number) => boolean>(() => true);
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            retry: { maxAttempts: 1, baseDelayMs: 0, shouldRetry },
+            transport: {
+                send: async () => {
+                    calls += 1;
+                    if (calls === 1) {
+                        throw new TypeError('custom transport glitch');
+                    }
+                    return { status: 200, ok: true, headers: new Headers(), data: { ok: true } };
+                },
+            },
+        });
+
+        const res = await client.get<{ ok: boolean }>('/accounts');
+
+        expect(res.data).toEqual({ ok: true });
+        expect(calls).toBe(2);
+        expect(shouldRetry).toHaveBeenCalledTimes(1);
+        expect(shouldRetry.mock.calls[0]?.[0]).toMatchObject({
+            code: 'UNKNOWN_ERROR',
+            message: 'custom transport glitch',
+        });
+    });
+
     it('allows disabling instance-level retries per request via retry: false', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 503,

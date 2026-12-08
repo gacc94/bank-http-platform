@@ -113,12 +113,15 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
         path: string,
         options: RequestOptions<TBody> = {},
     ): Promise<HttpResponse<TData>> {
-        const loadingKey = options.loadingKey ?? normalizeRoutePath(path);
-        const stopLoading = options.trackLoading === false ? undefined : loading.start(loadingKey);
-        const correlationId = createCorrelationId();
+        let stopLoading: (() => void) | undefined;
+        let correlationId: string | undefined;
         const startedAt = performance.now();
 
         try {
+            correlationId = createCorrelationId();
+            const loadingKey = options.loadingKey ?? normalizeRoutePath(path);
+            stopLoading = options.trackLoading === false ? undefined : loading.start(loadingKey);
+
             const initialRequest: NormalizedRequest = {
                 method,
                 url: buildRequestUrl(config.baseUrl, path, options.params),
@@ -144,11 +147,17 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 async (finalRequest) => {
                     const raw = await executeWithRetry(
                         async () => {
-                            const result = await transport.send(finalRequest);
-                            if (!result.ok) {
-                                throw createHttpStatusError(result, finalRequest.correlationId);
+                            try {
+                                const result = await transport.send(finalRequest);
+                                if (!result.ok) {
+                                    throw createHttpStatusError(result, finalRequest.correlationId);
+                                }
+                                return result;
+                            } catch (transportError) {
+                                // Normalize raw errors from custom transports before retry
+                                // evaluation so `retry.shouldRetry` always receives an HttpError.
+                                throw normalizeUnknownError(transportError, finalRequest.correlationId);
                             }
-                            return result;
                         },
                         finalRequest.method,
                         effectiveRetry,
@@ -181,7 +190,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             // is normal control flow and must not trigger global error alerts/logging.
             if (mapped.code !== 'ABORTED_ERROR') {
                 try {
-                    config.onError?.(mapped);
+                    await config.onError?.(mapped);
                 } catch {
                     // A faulty error observer (logger/toast) must never mask the original HttpError.
                 }

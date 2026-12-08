@@ -13,7 +13,7 @@ export type MutationFn<TVars, TData> = (variables: TVars) => Promise<TData>;
 
 export interface MutationCallbacks<TVars, TData> {
     onSuccess?: (data: TData, variables: TVars) => void | Promise<void>;
-    onError?: (error: HttpError, variables: TVars) => void;
+    onError?: (error: HttpError, variables: TVars) => void | Promise<void>;
 }
 
 const INITIAL_STATE: MutationState<never> = Object.freeze({
@@ -59,17 +59,9 @@ export class Mutation<TVars, TData> extends Subscribable {
             error: undefined,
         });
 
+        let data: TData;
         try {
-            const data = await this.fn(variables);
-            if (currentId === this.executionId) {
-                this.commit({
-                    status: 'success',
-                    data,
-                    error: undefined,
-                });
-            }
-            await this.callbacks.onSuccess?.(data, variables);
-            return data;
+            data = await this.fn(variables);
         } catch (error) {
             const normalized = normalizeUnknownError(error);
             if (currentId === this.executionId) {
@@ -79,9 +71,33 @@ export class Mutation<TVars, TData> extends Subscribable {
                     error: normalized,
                 });
             }
-            this.callbacks.onError?.(normalized, variables);
+            try {
+                await this.callbacks.onError?.(normalized, variables);
+            } catch {
+                // A faulty error callback must never mask the original HttpError.
+            }
             throw normalized;
         }
+
+        if (currentId === this.executionId) {
+            this.commit({
+                status: 'success',
+                data,
+                error: undefined,
+            });
+        }
+
+        // Isolate post-success side effects (e.g. cache invalidation or UI hooks)
+        // from the mutation outcome: once the server accepted the write (e.g. POST
+        // movement), a failing callback must never flip state back to `error` and
+        // prompt the user to re-submit an already-completed banking transaction.
+        try {
+            await this.callbacks.onSuccess?.(data, variables);
+        } catch {
+            // Post-success callback errors do not revert a completed mutation.
+        }
+
+        return data;
     }
 
     reset(): void {

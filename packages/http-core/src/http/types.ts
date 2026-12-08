@@ -58,6 +58,11 @@ export interface HttpResponse<TData> {
  * Decouples `ApiClient` from `fetch` so unit tests can inject a deterministic
  * `MockTransport` and teams with legacy needs (e.g. upload progress via XHR)
  * can plug a custom adapter without modifying core logic.
+ *
+ * Contract: implementations should throw `HttpError` with `retryable: true` for
+ * transient transport failures (such as network drops or timeouts, as done by
+ * `FetchTransport`). Any raw non-`HttpError` thrown by a custom transport is
+ * normalized to non-retryable `UNKNOWN_ERROR` before retry evaluation.
  */
 export interface HttpTransport {
     send(request: NormalizedRequest): Promise<RawResponse>;
@@ -110,7 +115,7 @@ export interface HttpClientConfig {
      */
     errorMapper?: (error: HttpError) => HttpError;
     /** Global side-effect observer for centralized logging, telemetry, or 401 redirects. */
-    onError?: (error: HttpError) => void;
+    onError?: (error: HttpError) => void | Promise<void>;
     /** Optional factory for request correlation IDs (defaults to `crypto.randomUUID`). */
     correlationIdFactory?: () => string;
 }

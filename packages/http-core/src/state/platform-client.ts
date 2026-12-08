@@ -24,7 +24,7 @@ export interface PlatformMutationOptions<TVars, TData> {
      */
     invalidates?: readonly ResourceKey[];
     onSuccess?: (data: TData, variables: TVars) => void | Promise<void>;
-    onError?: (error: HttpError, variables: TVars) => void;
+    onError?: (error: HttpError, variables: TVars) => void | Promise<void>;
 }
 
 // Branded with `Symbol.for` so `isPlatformClient()` stays safe across dual

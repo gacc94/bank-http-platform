@@ -61,6 +61,19 @@ describe('Subscribable', () => {
         expect(store.onUnsubscribeSpy).toHaveBeenCalledTimes(1);
     });
 
+    it('isolates exceptions thrown by one listener so remaining subscribers still run', () => {
+        const store = new TestSubscribable();
+        const healthyListener = vi.fn<() => void>();
+
+        store.subscribe(() => {
+            throw new Error('broken observer');
+        });
+        store.subscribe(healthyListener);
+
+        expect(() => store.trigger()).not.toThrow();
+        expect(healthyListener).toHaveBeenCalledTimes(1);
+    });
+
     it('allows passing subscribe as an unbound callback without losing this context', () => {
         const store = new TestSubscribable();
         const { subscribe } = store;

@@ -67,6 +67,17 @@ export class FetchTransport implements HttpTransport {
                             cause,
                         });
                     }
+                    // `JSON.stringify` returns `undefined` (without throwing) for
+                    // non-JSON values such as functions or Symbols; fail explicitly
+                    // instead of silently sending a bodyless request.
+                    if (serializedBody === undefined) {
+                        throw new HttpError({
+                            code: 'UNKNOWN_ERROR',
+                            message: 'Request body cannot be serialized as JSON',
+                            correlationId: request.correlationId,
+                            retryable: false,
+                        });
+                    }
                 }
             }
 
