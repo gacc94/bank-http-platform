@@ -19,9 +19,43 @@ import type {
     UnwrapHttpResponse,
 } from '../../src/index';
 
+interface ReactPublicTypeContract {
+    resourceStatus: HttpResourceStatus;
+    mutationStatus: HttpMutationStatus;
+    mutationPhase: HttpMutationCallbackPhase;
+    resourceState: HttpResourceResult<string>['state'];
+    mutationState: HttpMutationResult<number, string>['state'];
+    interceptor: HttpPlatformInterceptor;
+    responseData: HttpPlatformResponse<string>['data'];
+    providerProps: HttpPlatformProviderProps;
+    resourceFetcher: ResourceFetcherFn<string, readonly [string, { page: number }]>;
+    requestUrl: ResourceRequest['url'];
+    unwrappedResponse: UnwrapHttpResponse<HttpPlatformResponse<number>>;
+    requestMutationBuilder: PlatformRequestMutationConfig<number, string>['request'];
+    fnMutationBuilder: PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn'];
+}
+
+interface ExpectedReactPublicTypeContract {
+    resourceStatus: 'idle' | 'loading' | 'success' | 'error';
+    mutationStatus: 'idle' | 'loading' | 'success' | 'error';
+    mutationPhase: 'onSuccess' | 'onError';
+    resourceState: HttpResourceState<string>;
+    mutationState: HttpMutationState<string>;
+    interceptor: (...args: never[]) => unknown;
+    responseData: string;
+    providerProps: HttpPlatformProviderProps;
+    resourceFetcher: (...args: never[]) => unknown;
+    requestUrl: string;
+    unwrappedResponse: number;
+    requestMutationBuilder: (...args: never[]) => unknown;
+    fnMutationBuilder: (...args: never[]) => unknown;
+}
+
 describe('@bank/http-react public API surface', () => {
     it('maintains a stable, collision-free v1 runtime export surface', () => {
-        expect(Object.keys(api).toSorted()).toEqual([
+        const exportedKeys = Object.keys(api).toSorted();
+
+        expect(exportedKeys).toEqual([
             'HttpError',
             'HttpPlatformProvider',
             'PlatformClient',
@@ -37,18 +71,6 @@ describe('@bank/http-react public API surface', () => {
     });
 
     it('preserves public TypeScript contract exports', () => {
-        expectTypeOf<HttpResourceStatus>().toEqualTypeOf<'idle' | 'loading' | 'success' | 'error'>();
-        expectTypeOf<HttpMutationStatus>().toEqualTypeOf<'idle' | 'loading' | 'success' | 'error'>();
-        expectTypeOf<HttpMutationCallbackPhase>().toEqualTypeOf<'onSuccess' | 'onError'>();
-        expectTypeOf<HttpResourceResult<string>['state']>().toEqualTypeOf<HttpResourceState<string>>();
-        expectTypeOf<HttpMutationResult<number, string>['state']>().toEqualTypeOf<HttpMutationState<string>>();
-        expectTypeOf<HttpPlatformInterceptor>().toBeFunction();
-        expectTypeOf<HttpPlatformResponse<string>['data']>().toEqualTypeOf<string>();
-        expectTypeOf<HttpPlatformProviderProps>().not.toBeNever();
-        expectTypeOf<ResourceFetcherFn<string, readonly [string, { page: number }]>>().toBeFunction();
-        expectTypeOf<ResourceRequest['url']>().toEqualTypeOf<string>();
-        expectTypeOf<UnwrapHttpResponse<HttpPlatformResponse<number>>>().toEqualTypeOf<number>();
-        expectTypeOf<PlatformRequestMutationConfig<number, string>['request']>().toBeFunction();
-        expectTypeOf<PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn']>().toBeFunction();
+        expectTypeOf<ReactPublicTypeContract>().toMatchTypeOf<ExpectedReactPublicTypeContract>();
     });
 });

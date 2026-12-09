@@ -19,35 +19,30 @@ describe('useHttpLoading', () => {
                     resolveRequest = resolve;
                 }),
         };
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
                 {children}
             </HttpPlatformProvider>
         );
+        const { result } = renderHook(() => ({ api: useApiClient(), isLoading: useHttpLoading() }), { wrapper });
 
-        const { result } = renderHook(
-            () => ({
-                api: useApiClient(),
-                isLoading: useHttpLoading(),
-            }),
-            { wrapper },
-        );
-
-        expect(result.current.isLoading).toBe(false);
-
+        const beforeRequest = result.current.isLoading;
         let pending: Promise<unknown> | undefined;
         act(() => {
             pending = result.current.api.get('/accounts');
         });
-        expect(result.current.isLoading).toBe(true);
-
+        const whileInFlight = result.current.isLoading;
         await act(async () => {
             resolveRequest?.({ status: 200, ok: true, headers: new Headers(), data: [] });
             await pending;
         });
+        const afterRequest = result.current.isLoading;
 
-        expect(result.current.isLoading).toBe(false);
+        expect({ beforeRequest, whileInFlight, afterRequest }).toEqual({
+            beforeRequest: false,
+            whileInFlight: true,
+            afterRequest: false,
+        });
     });
 
     it('ignores silent requests configured with trackLoading: false', async () => {
@@ -58,32 +53,27 @@ describe('useHttpLoading', () => {
                     resolveRequest = resolve;
                 }),
         };
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
                 {children}
             </HttpPlatformProvider>
         );
-
-        const { result } = renderHook(
-            () => ({
-                api: useApiClient(),
-                isLoading: useHttpLoading(),
-            }),
-            { wrapper },
-        );
+        const { result } = renderHook(() => ({ api: useApiClient(), isLoading: useHttpLoading() }), { wrapper });
 
         let pending: Promise<unknown> | undefined;
         act(() => {
             pending = result.current.api.get('/telemetry', { trackLoading: false });
         });
-        expect(result.current.isLoading).toBe(false);
-
+        const whileInFlight = result.current.isLoading;
         await act(async () => {
             resolveRequest?.({ status: 200, ok: true, headers: new Headers(), data: null });
             await pending;
         });
+        const afterRequest = result.current.isLoading;
 
-        expect(result.current.isLoading).toBe(false);
+        expect({ whileInFlight, afterRequest }).toEqual({
+            whileInFlight: false,
+            afterRequest: false,
+        });
     });
 });

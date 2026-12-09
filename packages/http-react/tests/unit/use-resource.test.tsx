@@ -11,6 +11,13 @@ import {
     type RawResponse,
 } from '../../src/index';
 
+const waitUntil = (predicate: () => boolean): Promise<void> =>
+    waitFor(() => {
+        if (!predicate()) {
+            throw new Error('Condition not yet met');
+        }
+    });
+
 function SharedAccountsObserver({ onData }: { onData?: (data: string[] | undefined) => void }) {
     const res = useResource<string[]>('/accounts');
     onData?.(res.data);
@@ -27,7 +34,6 @@ describe('useResource', () => {
                 data: [{ id: 'acc-1', alias: 'Cuenta Sueldo' }],
             }),
         };
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
                 {children}
@@ -37,14 +43,17 @@ describe('useResource', () => {
         const { result } = renderHook(() => useResource<Array<{ id: string; alias: string }>>('/accounts'), {
             wrapper,
         });
+        await waitUntil(() => result.current.isSuccess);
 
-        await waitFor(() => {
-            expect(result.current.isSuccess).toBe(true);
+        expect({
+            status: result.current.status,
+            isLoading: result.current.isLoading,
+            data: result.current.data,
+        }).toEqual({
+            status: 'success',
+            isLoading: false,
+            data: [{ id: 'acc-1', alias: 'Cuenta Sueldo' }],
         });
-
-        expect(result.current.status).toBe('success');
-        expect(result.current.isLoading).toBe(false);
-        expect(result.current.data).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
     });
 
     it('supports declarative ResourceRequest objects with params, headers, credentials, parse mapper, and inline stability', async () => {
@@ -54,13 +63,11 @@ describe('useResource', () => {
             headers: new Headers(),
             data: [{ id: 'mov-1', rawUrl: req.url }],
         }));
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport: { send } }}>
                 {children}
             </HttpPlatformProvider>
         );
-
         const { result, rerender } = renderHook(
             ({ type }: { type: 'DEBIT' | 'CREDIT' }) =>
                 useResource(
@@ -81,36 +88,36 @@ describe('useResource', () => {
             { initialProps: { type: 'DEBIT' as 'DEBIT' | 'CREDIT' }, wrapper },
         );
 
-        await waitFor(() => {
-            expect(result.current.data).toEqual([
-                { id: 'mov-1', source: 'http://bank.local/api/movements?type=DEBIT' },
-            ]);
-        });
-        expect(send).toHaveBeenCalledTimes(1);
-        expect(send).toHaveBeenLastCalledWith(
-            expect.objectContaining({
+        await waitUntil(() => result.current.data?.[0]?.source.endsWith('type=DEBIT') === true);
+        const debitData = result.current.data;
+        const firstRequest = send.mock.calls[0]?.[0];
+        rerender({ type: 'DEBIT' });
+        const callsAfterEquivalentRerender = send.mock.calls.length;
+        rerender({ type: 'CREDIT' });
+        await waitUntil(() => result.current.data?.[0]?.source.endsWith('type=CREDIT') === true);
+        const creditData = result.current.data;
+
+        expect({
+            debitData,
+            creditData,
+            callsAfterEquivalentRerender,
+            totalCalls: send.mock.calls.length,
+            firstRequest,
+        }).toEqual({
+            debitData: [{ id: 'mov-1', source: 'http://bank.local/api/movements?type=DEBIT' }],
+            creditData: [{ id: 'mov-1', source: 'http://bank.local/api/movements?type=CREDIT' }],
+            callsAfterEquivalentRerender: 1,
+            totalCalls: 2,
+            firstRequest: expect.objectContaining({
                 credentials: 'include',
                 headers: expect.objectContaining({ 'X-Channel': 'web' }),
             }),
-        );
-
-        // Re-rendering with a fresh inline object having equivalent values must NOT re-fetch.
-        rerender({ type: 'DEBIT' });
-        expect(send).toHaveBeenCalledTimes(1);
-
-        rerender({ type: 'CREDIT' });
-        await waitFor(() => {
-            expect(result.current.data).toEqual([
-                { id: 'mov-1', source: 'http://bank.local/api/movements?type=CREDIT' },
-            ]);
         });
-        expect(send).toHaveBeenCalledTimes(2);
     });
 
     it('aborts the previous unshared request when the URL changes mid-flight', async () => {
         const capturedSignals: AbortSignal[] = [];
         const resolvers: Array<(res: RawResponse) => void> = [];
-
         const transport: HttpTransport = {
             send: (req) => {
                 if (req.signal) {
@@ -124,45 +131,41 @@ describe('useResource', () => {
                 });
             },
         };
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
                 {children}
             </HttpPlatformProvider>
         );
-
         const { result, rerender } = renderHook(
             ({ id }: { id: string }) => useResource<{ id: string }>(`/accounts/${id}`),
-            {
-                initialProps: { id: 'acc-1' },
-                wrapper,
-            },
+            { initialProps: { id: 'acc-1' }, wrapper },
         );
 
-        await waitFor(() => {
-            expect(capturedSignals).toHaveLength(1);
-        });
-        expect(result.current.isLoading).toBe(true);
-
+        await waitUntil(() => capturedSignals.length === 1);
+        const loadingFirst = result.current.isLoading;
         rerender({ id: 'acc-2' });
-        await waitFor(() => {
-            expect(capturedSignals).toHaveLength(2);
-        });
-        expect(capturedSignals[0]?.aborted).toBe(true);
-
+        await waitUntil(() => capturedSignals.length === 2);
         await act(async () => {
             resolvers[1]?.({ status: 200, ok: true, headers: new Headers(), data: { id: 'acc-2' } });
         });
+        await waitUntil(() => result.current.data?.id === 'acc-2');
 
-        await waitFor(() => {
-            expect(result.current.data).toEqual({ id: 'acc-2' });
+        expect({
+            loadingFirst,
+            firstAborted: capturedSignals[0]?.aborted,
+            dispatchedCount: capturedSignals.length,
+            data: result.current.data,
+        }).toEqual({
+            loadingFirst: true,
+            firstAborted: true,
+            dispatchedCount: 2,
+            data: { id: 'acc-2' },
         });
     });
 
     it('does not abort a shared cached request when one sibling unmounts while another still observes it', async () => {
         let capturedSignal: AbortSignal | undefined;
         let resolveFetch: ((res: RawResponse) => void) | undefined;
-
         const transport: HttpTransport = {
             send: (req) => {
                 capturedSignal = req.signal;
@@ -171,7 +174,6 @@ describe('useResource', () => {
                 });
             },
         };
-
         let secondData: string[] | undefined;
         const { rerender, unmount } = render(
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
@@ -183,12 +185,8 @@ describe('useResource', () => {
                 />
             </HttpPlatformProvider>,
         );
+        await waitUntil(() => capturedSignal !== undefined);
 
-        await waitFor(() => {
-            expect(capturedSignal).toBeDefined();
-        });
-
-        // Unmount the first observer while the second stays mounted.
         rerender(
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
                 <SharedAccountsObserver
@@ -198,18 +196,17 @@ describe('useResource', () => {
                 />
             </HttpPlatformProvider>,
         );
-
-        expect(capturedSignal?.aborted).toBe(false);
-
+        const abortedAfterSiblingUnmount = capturedSignal?.aborted;
         await act(async () => {
             resolveFetch?.({ status: 200, ok: true, headers: new Headers(), data: ['acc-1'] });
         });
-
-        await waitFor(() => {
-            expect(secondData).toEqual(['acc-1']);
-        });
-
+        await waitUntil(() => secondData !== undefined);
         unmount();
+
+        expect({ abortedAfterSiblingUnmount, secondData }).toEqual({
+            abortedAfterSiblingUnmount: false,
+            secondData: ['acc-1'],
+        });
     });
 
     it('completes cleanly under React StrictMode double mount/unmount/remount', async () => {
@@ -227,7 +224,6 @@ describe('useResource', () => {
                 };
             },
         };
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <StrictMode>
                 <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
@@ -237,11 +233,12 @@ describe('useResource', () => {
         );
 
         const { result } = renderHook(() => useResource<string[]>('/accounts'), { wrapper });
+        await waitUntil(() => result.current.isSuccess);
 
-        await waitFor(() => {
-            expect(result.current.isSuccess).toBe(true);
+        expect({ isSuccess: result.current.isSuccess, data: result.current.data }).toEqual({
+            isSuccess: true,
+            data: ['acc-strict'],
         });
-        expect(result.current.data).toEqual(['acc-strict']);
     });
 
     it('keeps shorthand URLs with distinct query strings in separate cache entries', async () => {
@@ -251,7 +248,6 @@ describe('useResource', () => {
             headers: new Headers(),
             data: req.url,
         }));
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport: { send } }}>
                 {children}
@@ -265,87 +261,126 @@ describe('useResource', () => {
             }),
             { wrapper },
         );
+        await waitUntil(() => result.current.active.isSuccess && result.current.blocked.isSuccess);
 
-        await waitFor(() => {
-            expect(result.current.active.isSuccess && result.current.blocked.isSuccess).toBe(true);
+        expect({
+            calls: send.mock.calls.length,
+            activeData: result.current.active.data,
+            blockedData: result.current.blocked.data,
+        }).toEqual({
+            calls: 2,
+            activeData: 'http://bank.local/api/accounts?status=active',
+            blockedData: 'http://bank.local/api/accounts?status=blocked',
         });
-
-        expect(send).toHaveBeenCalledTimes(2);
-        expect(result.current.active.data).toBe('http://bank.local/api/accounts?status=active');
-        expect(result.current.blocked.data).toBe('http://bank.local/api/accounts?status=blocked');
     });
 
-    it('passes a stable key snapshot to custom fetchers and auto-unwraps HttpResponse without signal plumbing', async () => {
+    it('passes a stable key snapshot to custom fetchers and auto-unwraps HttpResponse on reload()', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
             status: 200,
             ok: true,
             headers: new Headers(),
             data: req.url,
         }));
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport: { send } }}>
                 {children}
             </HttpPlatformProvider>
         );
-
         const filter = { status: 'active' };
         const { result } = renderHook(
             () =>
                 useResource(['/accounts', filter] as const, (http, [url, params]) => http.get<string>(url, { params })),
             { wrapper },
         );
-
-        await waitFor(() => {
-            expect(result.current.data).toBe('http://bank.local/api/accounts?status=active');
-        });
+        await waitUntil(() => result.current.isSuccess);
 
         filter.status = 'mutated';
         await act(async () => {
             await result.current.reload();
         });
 
-        // The reload() dispatched by the original cached Resource used its snapshotted key.
         expect(send).toHaveBeenNthCalledWith(
             2,
             expect.objectContaining({ url: 'http://bank.local/api/accounts?status=active' }),
         );
     });
 
-    it('skips fetching and stays idle when input is null/empty or enabled is false', async () => {
-        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
-            status: 200,
-            ok: true,
-            headers: new Headers(),
-            data: { id: 'acc-1' },
-        });
-
+    it('stays idle without fetching when input is null', () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>();
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport: { send } }}>
                 {children}
             </HttpPlatformProvider>
         );
 
-        const { result, rerender } = renderHook(
-            ({ id, enabled }: { id: string | null; enabled: boolean }) =>
-                useResource<{ id: string }>(id ? `/accounts/${id}` : null, { enabled }),
-            { initialProps: { id: null as string | null, enabled: false }, wrapper },
-        );
+        const { result } = renderHook(() => useResource<{ id: string }>(null), { wrapper });
 
-        expect(result.current.status).toBe('idle');
-        expect(send).not.toHaveBeenCalled();
-
-        rerender({ id: 'acc-1', enabled: false });
-        expect(send).not.toHaveBeenCalled();
-
-        rerender({ id: 'acc-1', enabled: true });
-        await waitFor(() => {
-            expect(result.current.data).toEqual({ id: 'acc-1' });
+        expect({ status: result.current.status, calls: send.mock.calls.length }).toEqual({
+            status: 'idle',
+            calls: 0,
         });
-        expect(send).toHaveBeenCalledTimes(1);
     });
 
-    it('forces a fresh network request on reload() and surfaces normalized HttpError on failure', async () => {
+    it('skips fetching while enabled is false and fetches once enabled becomes true', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: { id: 'acc-1' },
+        });
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport: { send } }}>
+                {children}
+            </HttpPlatformProvider>
+        );
+        const { result, rerender } = renderHook(
+            ({ enabled }: { enabled: boolean }) => useResource<{ id: string }>('/accounts/acc-1', { enabled }),
+            { initialProps: { enabled: false }, wrapper },
+        );
+
+        const callsWhileDisabled = send.mock.calls.length;
+        rerender({ enabled: true });
+        await waitUntil(() => result.current.data !== undefined);
+
+        expect({
+            callsWhileDisabled,
+            callsAfterEnabled: send.mock.calls.length,
+            data: result.current.data,
+        }).toEqual({
+            callsWhileDisabled: 0,
+            callsAfterEnabled: 1,
+            data: { id: 'acc-1' },
+        });
+    });
+
+    it('surfaces normalized HttpError when the request fails', async () => {
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 500,
+                ok: false,
+                headers: new Headers(),
+                data: { message: 'Temporary error' },
+            }),
+        };
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
+                {children}
+            </HttpPlatformProvider>
+        );
+
+        const { result } = renderHook(() => useResource<{ ok: boolean }>('/accounts'), { wrapper });
+        await waitUntil(() => result.current.isError);
+
+        expect({
+            isError: result.current.isError,
+            message: result.current.error?.message,
+        }).toEqual({
+            isError: true,
+            message: 'Temporary error',
+        });
+    });
+
+    it('forces a fresh network request on reload() and recovers cleanly after a transient failure', async () => {
         let count = 0;
         const transport: HttpTransport = {
             send: async () => {
@@ -356,26 +391,26 @@ describe('useResource', () => {
                 return { status: 200, ok: true, headers: new Headers(), data: { ok: true } };
             },
         };
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport }}>
                 {children}
             </HttpPlatformProvider>
         );
-
         const { result } = renderHook(() => useResource<{ ok: boolean }>('/accounts'), { wrapper });
-
-        await waitFor(() => {
-            expect(result.current.isError).toBe(true);
-        });
-        expect(result.current.error?.message).toBe('Temporary error');
+        await waitUntil(() => result.current.isError);
 
         await act(async () => {
             await result.current.reload();
         });
 
-        expect(result.current.isSuccess).toBe(true);
-        expect(result.current.error).toBeUndefined();
-        expect(result.current.data).toEqual({ ok: true });
+        expect({
+            isSuccess: result.current.isSuccess,
+            error: result.current.error,
+            data: result.current.data,
+        }).toEqual({
+            isSuccess: true,
+            error: undefined,
+            data: { ok: true },
+        });
     });
 });

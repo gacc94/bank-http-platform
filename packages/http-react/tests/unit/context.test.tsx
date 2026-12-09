@@ -7,6 +7,7 @@ import {
     createPlatformClient,
     useApiClient,
     usePlatformClient,
+    type ApiClient,
     type HttpTransport,
     type NormalizedRequest,
     type PlatformClient,
@@ -23,25 +24,29 @@ const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
 });
 
 describe('HttpPlatformProvider, usePlatformClient & useApiClient', () => {
-    it('throws a clear error when usePlatformClient or useApiClient is called outside HttpPlatformProvider', () => {
+    it.each<[string, () => unknown]>([
+        ['usePlatformClient', () => usePlatformClient()],
+        ['useApiClient', () => useApiClient()],
+    ])('throws a clear error when %s is called outside HttpPlatformProvider', (_hookName, hook) => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const act = () => renderHook(hook);
+
         try {
-            expect(() => renderHook(() => usePlatformClient())).toThrow('HttpPlatformProvider');
-            expect(() => renderHook(() => useApiClient())).toThrow('HttpPlatformProvider');
+            expect(act).toThrow('HttpPlatformProvider');
         } finally {
             consoleError.mockRestore();
         }
     });
 
-    it('creates an isolated PlatformClient from config and keeps the same instance across re-renders', () => {
+    it('creates an isolated PlatformClient from config, exposes its ApiClient, and keeps the same instance across re-renders', () => {
         const transport = okTransport();
-        const observed: PlatformClient[] = [];
+        const observed: Array<{ client: PlatformClient; api: ApiClient }> = [];
 
         function Probe({ tick }: { tick: number }) {
             const client = usePlatformClient();
             const api = useApiClient();
-            observed.push(client);
-            expect(api).toBe(client.http);
+            observed.push({ client, api });
             return <span>{tick}</span>;
         }
 
@@ -57,8 +62,15 @@ describe('HttpPlatformProvider, usePlatformClient & useApiClient', () => {
             </HttpPlatformProvider>,
         );
 
-        expect(observed).toHaveLength(2);
-        expect(observed[1]).toBe(observed[0]);
+        expect({
+            renders: observed.length,
+            sameClientAcrossRenders: observed[1]?.client === observed[0]?.client,
+            apiMatchesClientHttp: observed.every((entry) => entry.api === entry.client.http),
+        }).toEqual({
+            renders: 2,
+            sameClientAcrossRenders: true,
+            apiMatchesClientHttp: true,
+        });
     });
 
     it('clears the owned PlatformClient cache automatically when the provider unmounts', async () => {
@@ -75,13 +87,16 @@ describe('HttpPlatformProvider, usePlatformClient & useApiClient', () => {
                 <Capture />
             </HttpPlatformProvider>,
         );
-
         const resource = capturedClient!.resource<string[]>('/accounts');
         await resource.fetch();
-        expect(resource.getSnapshot().status).toBe('success');
+        const statusBeforeUnmount = resource.getSnapshot().status;
 
         unmount();
-        expect(resource.getSnapshot().status).toBe('idle');
+
+        expect({ statusBeforeUnmount, statusAfterUnmount: resource.getSnapshot().status }).toEqual({
+            statusBeforeUnmount: 'success',
+            statusAfterUnmount: 'idle',
+        });
     });
 
     it('uses a pre-constructed PlatformClient without clearing it when the provider unmounts', async () => {
@@ -91,17 +106,23 @@ describe('HttpPlatformProvider, usePlatformClient & useApiClient', () => {
         });
         const resource = externalClient.resource<string[]>('/accounts');
         await resource.fetch();
-
         const wrapper = ({ children }: { children: ReactNode }) => (
             <HttpPlatformProvider client={externalClient}>{children}</HttpPlatformProvider>
         );
-        const { result, unmount } = renderHook(() => usePlatformClient(), { wrapper });
 
-        expect(result.current).toBe(externalClient);
+        const { result, unmount } = renderHook(() => usePlatformClient(), { wrapper });
+        const providedClient = result.current;
         unmount();
 
-        expect(resource.getSnapshot().status).toBe('success');
-        expect(resource.getSnapshot().data).toEqual(['acc-1']);
+        expect({
+            sameInstance: providedClient === externalClient,
+            statusAfterUnmount: resource.getSnapshot().status,
+            dataAfterUnmount: resource.getSnapshot().data,
+        }).toEqual({
+            sameInstance: true,
+            statusAfterUnmount: 'success',
+            dataAfterUnmount: ['acc-1'],
+        });
     });
 
     it('isolates sibling HttpPlatformProvider trees without leaking state', () => {
@@ -123,7 +144,12 @@ describe('HttpPlatformProvider, usePlatformClient & useApiClient', () => {
             </>,
         );
 
-        expect(clients).toHaveLength(2);
-        expect(clients[0]).not.toBe(clients[1]);
+        expect({
+            providerCount: clients.length,
+            distinctInstances: clients[0] !== clients[1],
+        }).toEqual({
+            providerCount: 2,
+            distinctInstances: true,
+        });
     });
 });
