@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { computeRetryDelayMs } from '../../../src/http/resilience';
 import { HttpError, executeWithRetry, isIdempotentMethod, type HttpMethod } from '../../../src/index';
 
 describe('isIdempotentMethod', () => {
@@ -227,5 +228,59 @@ describe('executeWithRetry', () => {
             error: expect.objectContaining({ code: 'ABORTED_ERROR' }),
             calls: 1,
         });
+    });
+});
+
+describe('computeRetryDelayMs', () => {
+    it('applies full jitter bounded by the exponential cap when jitter is enabled', () => {
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        const error = new HttpError({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Unavailable',
+            retryable: true,
+        });
+
+        const delayMs = computeRetryDelayMs(error, 2, 200, 5_000, true);
+        randomSpy.mockRestore();
+
+        expect(delayMs).toBe(400);
+    });
+
+    it('uses deterministic capped exponential backoff when jitter is disabled', () => {
+        const error = new HttpError({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Unavailable',
+            retryable: true,
+        });
+
+        const delayMs = computeRetryDelayMs(error, 2, 200, 5_000, false);
+
+        expect(delayMs).toBe(800);
+    });
+
+    it('prioritizes server Retry-After header over exponential backoff and caps it at maxDelayMs', () => {
+        const withinCap = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 429,
+            message: 'Rate limited',
+            retryable: true,
+            retryAfterMs: 1_500,
+        });
+        const aboveCap = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 429,
+            message: 'Rate limited',
+            retryable: true,
+            retryAfterMs: 60_000,
+        });
+
+        const delays = {
+            honored: computeRetryDelayMs(withinCap, 0, 200, 5_000, true),
+            capped: computeRetryDelayMs(aboveCap, 0, 200, 5_000, true),
+        };
+
+        expect(delays).toEqual({ honored: 1_500, capped: 5_000 });
     });
 });

@@ -21,6 +21,8 @@ export interface HttpErrorOptions {
     details?: unknown;
     correlationId?: string;
     retryable?: boolean;
+    /** Parsed delay in milliseconds derived from an HTTP `Retry-After` response header, if present. */
+    retryAfterMs?: number;
     cause?: unknown;
 }
 
@@ -35,6 +37,7 @@ export class HttpError extends Error {
     readonly details?: unknown;
     readonly correlationId?: string;
     readonly retryable: boolean;
+    readonly retryAfterMs?: number;
 
     constructor(options: HttpErrorOptions) {
         super(options.message, { cause: options.cause });
@@ -44,12 +47,13 @@ export class HttpError extends Error {
         this.details = options.details;
         this.correlationId = options.correlationId;
         this.retryable = options.retryable ?? false;
+        this.retryAfterMs = options.retryAfterMs;
     }
 
     /**
      * Returns a new `HttpError` preserving existing metadata (`code`, `status`,
-     * `details`, `correlationId`, `retryable`, `cause`) with selected fields
-     * overridden. Safer than `{ ...error }`, which drops non-enumerable `Error`
+     * `details`, `correlationId`, `retryable`, `retryAfterMs`, `cause`) with selected
+     * fields overridden. Safer than `{ ...error }`, which drops non-enumerable `Error`
      * properties such as `message` and `cause`.
      */
     with(overrides: Partial<HttpErrorOptions>): HttpError {
@@ -60,6 +64,7 @@ export class HttpError extends Error {
             details: 'details' in overrides ? overrides.details : this.details,
             correlationId: 'correlationId' in overrides ? overrides.correlationId : this.correlationId,
             retryable: overrides.retryable ?? this.retryable,
+            retryAfterMs: 'retryAfterMs' in overrides ? overrides.retryAfterMs : this.retryAfterMs,
             cause: 'cause' in overrides ? overrides.cause : (this.cause ?? this),
         });
     }
@@ -73,6 +78,28 @@ export function isHttpError(error: unknown): error is HttpError {
             HTTP_ERROR_SYMBOL in error &&
             (error as Record<symbol, unknown>)[HTTP_ERROR_SYMBOL] === true)
     );
+}
+
+/**
+ * Parses an HTTP `Retry-After` header (either non-negative integer seconds or
+ * an RFC 9110 HTTP-date) into a non-negative millisecond delay.
+ */
+export function parseRetryAfterMs(headerValue: string | null): number | undefined {
+    if (!headerValue) {
+        return undefined;
+    }
+
+    const trimmed = headerValue.trim();
+    if (/^\d+$/.test(trimmed)) {
+        return Number(trimmed) * 1_000;
+    }
+
+    const timestamp = Date.parse(trimmed);
+    if (!Number.isNaN(timestamp)) {
+        return Math.max(0, timestamp - Date.now());
+    }
+
+    return undefined;
 }
 
 /**
@@ -99,7 +126,9 @@ export function extractErrorMessage(payload: unknown, status: number): string {
 
 export function createHttpStatusError(raw: RawResponse, correlationId: string): HttpError {
     const isServerError = raw.status >= 500;
-    const isRetryable = raw.status === 429 || raw.status === 502 || raw.status === 503 || raw.status === 504;
+    const isRetryable =
+        raw.status === 408 || raw.status === 429 || raw.status === 502 || raw.status === 503 || raw.status === 504;
+    const retryAfterMs = parseRetryAfterMs(raw.headers.get('retry-after'));
 
     return new HttpError({
         code: isServerError ? 'HTTP_SERVER_ERROR' : 'HTTP_CLIENT_ERROR',
@@ -108,6 +137,7 @@ export function createHttpStatusError(raw: RawResponse, correlationId: string): 
         details: raw.data,
         correlationId,
         retryable: isRetryable,
+        retryAfterMs,
     });
 }
 

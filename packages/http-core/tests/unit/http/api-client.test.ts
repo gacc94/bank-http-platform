@@ -518,4 +518,193 @@ describe('createApiClient', () => {
 
         expect({ abortedBefore, abortedAfter }).toEqual({ abortedBefore: false, abortedAfter: true });
     });
+
+    it('injects a stable Idempotency-Key across retry attempts when retryOnNonIdempotent is enabled on POST', async () => {
+        const seenKeys: Array<string | undefined> = [];
+        let idSeq = 0;
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => `id-${++idSeq}`,
+            retry: { maxAttempts: 1, baseDelayMs: 0, retryOnNonIdempotent: true },
+            transport: {
+                send: async (req) => {
+                    seenKeys.push(req.headers['Idempotency-Key']);
+                    if (seenKeys.length === 1) {
+                        return { status: 503, ok: false, headers: new Headers(), data: null };
+                    }
+                    return { status: 201, ok: true, headers: new Headers(), data: { id: 'mov-1' } };
+                },
+            },
+        });
+
+        await client.post('/movements', { amount: 100 });
+
+        expect({
+            attemptCount: seenKeys.length,
+            firstKey: seenKeys[0],
+            sameKeyAcrossRetries: seenKeys[0] === seenKeys[1],
+        }).toEqual({
+            attemptCount: 2,
+            firstKey: 'id-2',
+            sameKeyAcrossRetries: true,
+        });
+    });
+
+    it('preserves caller-supplied Idempotency-Key case-insensitively on retryable POST requests', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            retry: { maxAttempts: 2, baseDelayMs: 0, retryOnNonIdempotent: true },
+            transport,
+        });
+
+        await client.post('/movements', { amount: 50 }, { headers: { 'idempotency-key': 'client-key-99' } });
+
+        expect(transport.send).toHaveBeenCalledWith(
+            expect.objectContaining({
+                headers: expect.objectContaining({ 'idempotency-key': 'client-key-99' }),
+            }),
+        );
+    });
+
+    it('enforces total deadlineMs across retry backoff sleeps and fails with non-retryable TIMEOUT_ERROR', async () => {
+        let attempts = 0;
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            deadlineMs: 25,
+            retry: { maxAttempts: 3, baseDelayMs: 200, jitter: false },
+            transport: {
+                send: async () => {
+                    attempts += 1;
+                    return { status: 503, ok: false, headers: new Headers(), data: null };
+                },
+            },
+        });
+
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({ error, attempts }).toEqual({
+            error: expect.objectContaining({
+                code: 'TIMEOUT_ERROR',
+                retryable: false,
+            }),
+            attempts: 1,
+        });
+    });
+
+    it('enforces total deadlineMs while a transport attempt is in flight and rejects with TIMEOUT_ERROR', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            timeoutMs: 5_000,
+            deadlineMs: 20,
+            transport: {
+                send: (req) =>
+                    new Promise<RawResponse>((_resolve, reject) => {
+                        req.signal?.addEventListener('abort', () => {
+                            reject(new HttpError({ code: 'ABORTED_ERROR', message: 'Aborted', retryable: false }));
+                        });
+                    }),
+            },
+        });
+
+        const promise = client.get('/accounts');
+
+        await expect(promise).rejects.toMatchObject({
+            code: 'TIMEOUT_ERROR',
+            retryable: false,
+        });
+    });
+
+    it('preserves ABORTED_ERROR without calling onError when caller aborts before deadlineMs expires', async () => {
+        const onError = vi.fn<(error: HttpError) => void>();
+        const controller = new AbortController();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            deadlineMs: 5_000,
+            onError,
+            transport: {
+                send: (req) =>
+                    new Promise<RawResponse>((_resolve, reject) => {
+                        req.signal?.addEventListener('abort', () => {
+                            reject(new HttpError({ code: 'ABORTED_ERROR', message: 'Aborted', retryable: false }));
+                        });
+                    }),
+            },
+        });
+
+        const pending = client.get('/accounts', { signal: controller.signal });
+        controller.abort();
+        const error = await pending.catch((err: unknown) => err);
+
+        expect({ error, onErrorCalls: onError.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'ABORTED_ERROR' }),
+            onErrorCalls: 0,
+        });
+    });
+
+    it('transforms response data with options.parse on direct ApiClient calls', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: okTransport([{ id: 'acc-1', saldo: '320.5' }]),
+        });
+
+        const res = await client.get('/accounts', {
+            parse: (raw) =>
+                (raw as Array<{ id: string; saldo: string }>).map((item) => ({
+                    id: item.id,
+                    balance: Number(item.saldo),
+                })),
+        });
+
+        expect(res.data).toEqual([{ id: 'acc-1', balance: 320.5 }]);
+    });
+
+    it('infers parsed response type via options.parse on POST requests without manual type assertions', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: okTransport({ id: 'mov-77', monto: '450.25' }),
+        });
+
+        const res = await client.post(
+            '/movements',
+            { amount: 450.25 },
+            {
+                parse: (raw) => {
+                    const dto = raw as { id: string; monto: string };
+                    return { id: dto.id, amount: Number(dto.monto) };
+                },
+            },
+        );
+
+        expect(res.data).toEqual({ id: 'mov-77', amount: 450.25 });
+    });
+
+    it('normalizes throwing options.parse into non-retryable PARSE_ERROR preserving status, correlationId, and onError', async () => {
+        const onError = vi.fn<(error: HttpError) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => 'corr-parse-api',
+            transport: okTransport({ unexpected: true }),
+            onError,
+        });
+
+        const error = await client
+            .get('/accounts', {
+                parse: () => {
+                    throw new Error('Schema validation failed');
+                },
+            })
+            .catch((err: unknown) => err);
+
+        expect({ error, onErrorCalls: onError.mock.calls.length }).toEqual({
+            error: expect.objectContaining({
+                code: 'PARSE_ERROR',
+                status: 200,
+                correlationId: 'corr-parse-api',
+                message: 'Schema validation failed',
+                retryable: false,
+            }),
+            onErrorCalls: 1,
+        });
+    });
 });

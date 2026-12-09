@@ -61,6 +61,11 @@ export class Resource<TData> extends Subscribable {
      * call `refetch()`) to cancel an in-flight request and issue a fresh one —
      * required by `PlatformClient.invalidate()` so a slow `GET` started before a
      * `POST` never masks post-mutation state.
+     *
+     * Never rejects by design: failures are captured into `getSnapshot().error`
+     * (and return `undefined`) so reactive effects never trigger unhandled promise
+     * rejections. Inspect `getSnapshot()` after awaiting if you need to check
+     * whether a manual `refetch()` succeeded or failed.
      */
     fetch(options?: { force?: boolean }): Promise<TData | undefined> {
         if (this.inflight) {

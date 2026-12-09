@@ -10,7 +10,34 @@ export function isIdempotentMethod(method: HttpMethod): boolean {
 }
 
 /**
- * Executes an async transport operation with bounded exponential backoff.
+ * Computes the bounded backoff delay before the next retry attempt.
+ *
+ * - Gives priority to server-provided `Retry-After` (`error.retryAfterMs`), capped by `maxDelayMs`.
+ * - Otherwise applies capped exponential backoff with optional full jitter (`jitter: true` by default)
+ *   to prevent synchronized client retries (*thundering herd*) when a backend recovers.
+ */
+export function computeRetryDelayMs(
+    error: HttpError,
+    attempt: number,
+    baseDelayMs: number,
+    maxDelayMs: number,
+    jitter: boolean,
+): number {
+    if (error.retryAfterMs !== undefined) {
+        return Math.min(Math.max(0, error.retryAfterMs), maxDelayMs);
+    }
+
+    const exponentialCap = Math.min(Math.max(0, baseDelayMs) * 2 ** attempt, maxDelayMs);
+    if (exponentialCap <= 0) {
+        return 0;
+    }
+
+    return jitter ? Math.round(Math.random() * exponentialCap) : exponentialCap;
+}
+
+/**
+ * Executes an async transport operation with bounded exponential backoff,
+ * full jitter, and `Retry-After` header support.
  *
  * Banking safety invariant: non-idempotent methods (`POST`) are never retried
  * unless `retry.retryOnNonIdempotent` is explicitly set to `true`, preventing
@@ -32,6 +59,7 @@ export async function executeWithRetry<T>(
 
     const baseDelayMs = config?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
     const maxDelayMs = config?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
+    const jitter = config?.jitter ?? true;
 
     let attempt = 0;
 
@@ -49,7 +77,7 @@ export async function executeWithRetry<T>(
                 throw error;
             }
 
-            const delayMs = Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
+            const delayMs = computeRetryDelayMs(error, attempt, baseDelayMs, maxDelayMs, jitter);
             attempt += 1;
             await waitWithAbort(delayMs, signal);
         }
@@ -57,23 +85,22 @@ export async function executeWithRetry<T>(
 }
 
 function waitWithAbort(delayMs: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+        return Promise.reject(
+            new HttpError({
+                code: 'ABORTED_ERROR',
+                message: 'Request was aborted while waiting to retry',
+                retryable: false,
+                cause: signal.reason,
+            }),
+        );
+    }
+
     if (delayMs <= 0) {
         return Promise.resolve();
     }
 
     return new Promise<void>((resolve, reject) => {
-        if (signal?.aborted) {
-            reject(
-                new HttpError({
-                    code: 'ABORTED_ERROR',
-                    message: 'Request was aborted while waiting to retry',
-                    retryable: false,
-                    cause: signal.reason,
-                }),
-            );
-            return;
-        }
-
         const onAbort = () => {
             clearTimeout(timer);
             reject(

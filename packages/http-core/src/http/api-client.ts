@@ -1,9 +1,9 @@
-import { getHeaderCaseInsensitive, mergeHeaders } from '../utils/headers';
+import { getHeaderCaseInsensitive, hasHeaderCaseInsensitive, mergeHeaders } from '../utils/headers';
 import { buildRequestUrl, normalizeRoutePath } from '../utils/url';
-import { createHttpStatusError, normalizeUnknownError } from './errors';
+import { createHttpStatusError, HttpError, isHttpError, normalizeUnknownError } from './errors';
 import { InterceptorManager, runInterceptorPipeline } from './interceptors';
 import { LoadingManager } from './loading-manager';
-import { executeWithRetry } from './resilience';
+import { executeWithRetry, isIdempotentMethod } from './resilience';
 import { FetchTransport } from './transport';
 import type { ApiClient, HttpClientConfig, HttpMethod, HttpResponse, NormalizedRequest, RequestOptions } from './types';
 
@@ -30,16 +30,21 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
     async function request<TData, TBody = unknown>(
         method: HttpMethod,
         path: string,
-        options: RequestOptions<TBody> = {},
+        options: RequestOptions<TBody, TData> = {},
     ): Promise<HttpResponse<TData>> {
         let stopLoading: (() => void) | undefined;
         let correlationId: string | undefined;
+        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+        let deadlineTimedOut = false;
         const startedAt = performance.now();
 
         try {
             correlationId = createCorrelationId();
             const loadingKey = options.loadingKey ?? normalizeRoutePath(path);
             stopLoading = options.trackLoading === false ? undefined : loading.start(loadingKey);
+
+            const effectiveRetry = options.retry === false ? undefined : (options.retry ?? config.retry);
+            const effectiveDeadlineMs = options.deadlineMs ?? config.deadlineMs;
 
             const mergedHeaders = mergeHeaders(
                 {
@@ -52,18 +57,41 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             // Keep request/response/error correlationId aligned if config or per-request headers override X-Correlation-Id.
             correlationId = getHeaderCaseInsensitive(mergedHeaders, 'x-correlation-id') ?? correlationId;
 
+            // Banking safety: when retrying a non-idempotent operation (e.g. POST) is
+            // explicitly enabled, guarantee a stable `Idempotency-Key` header across all
+            // retry attempts so the backend can deduplicate safely.
+            if (
+                !isIdempotentMethod(method) &&
+                effectiveRetry &&
+                effectiveRetry.maxAttempts > 0 &&
+                effectiveRetry.retryOnNonIdempotent === true &&
+                !hasHeaderCaseInsensitive(mergedHeaders, 'idempotency-key')
+            ) {
+                mergedHeaders['Idempotency-Key'] = createCorrelationId();
+            }
+
+            let effectiveSignal = options.signal;
+            if (effectiveDeadlineMs !== undefined && effectiveDeadlineMs > 0) {
+                const deadlineController = new AbortController();
+                deadlineTimer = setTimeout(() => {
+                    deadlineTimedOut = true;
+                    deadlineController.abort();
+                }, effectiveDeadlineMs);
+                effectiveSignal = effectiveSignal
+                    ? combineAbortSignals(effectiveSignal, deadlineController.signal)
+                    : deadlineController.signal;
+            }
+
             const initialRequest: NormalizedRequest = {
                 method,
                 url: buildRequestUrl(config.baseUrl, path, options.params),
                 headers: mergedHeaders,
                 body: options.body,
                 timeoutMs: options.timeoutMs ?? config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-                signal: options.signal,
+                signal: effectiveSignal,
                 credentials: options.credentials ?? config.credentials,
                 correlationId,
             };
-
-            const effectiveRetry = options.retry === false ? undefined : (options.retry ?? config.retry);
 
             const response = await runInterceptorPipeline(
                 interceptors.snapshot(),
@@ -107,9 +135,42 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 },
             );
 
+            if (options.parse) {
+                try {
+                    const parsedData = options.parse(response.data);
+                    return {
+                        ...response,
+                        data: parsedData,
+                    };
+                } catch (cause) {
+                    if (isHttpError(cause)) {
+                        throw cause;
+                    }
+                    throw new HttpError({
+                        code: 'PARSE_ERROR',
+                        status: response.status,
+                        message:
+                            cause instanceof Error && cause.message ? cause.message : 'Failed to parse response data',
+                        correlationId: response.correlationId,
+                        retryable: false,
+                        cause,
+                    });
+                }
+            }
+
             return response as HttpResponse<TData>;
         } catch (error) {
-            const normalized = normalizeUnknownError(error, correlationId);
+            const rawNormalized = normalizeUnknownError(error, correlationId);
+            const normalized =
+                deadlineTimedOut && rawNormalized.code === 'ABORTED_ERROR'
+                    ? new HttpError({
+                          code: 'TIMEOUT_ERROR',
+                          message: `Request exceeded total deadline of ${options.deadlineMs ?? config.deadlineMs}ms`,
+                          correlationId: rawNormalized.correlationId ?? correlationId,
+                          retryable: false,
+                          cause: rawNormalized,
+                      })
+                    : rawNormalized;
             let mapped = normalized;
             if (config.errorMapper) {
                 try {
@@ -130,18 +191,28 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             }
             throw mapped;
         } finally {
+            if (deadlineTimer !== undefined) {
+                clearTimeout(deadlineTimer);
+            }
             stopLoading?.();
         }
     }
 
     return {
         request,
-        get: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) => request<TData>('GET', path, options),
-        post: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
-            request<TData, TBody>('POST', path, { ...options, body }),
-        put: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
-            request<TData, TBody>('PUT', path, { ...options, body }),
-        delete: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) =>
+        get: <TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>) =>
+            request<TData>('GET', path, options),
+        post: <TData, TBody = unknown>(
+            path: string,
+            body?: TBody,
+            options?: Omit<RequestOptions<TBody, TData>, 'body'>,
+        ) => request<TData, TBody>('POST', path, { ...options, body }),
+        put: <TData, TBody = unknown>(
+            path: string,
+            body?: TBody,
+            options?: Omit<RequestOptions<TBody, TData>, 'body'>,
+        ) => request<TData, TBody>('PUT', path, { ...options, body }),
+        delete: <TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>) =>
             request<TData>('DELETE', path, options),
         loading,
         interceptors,
@@ -181,7 +252,7 @@ export function unwrapResponseData<TResult>(
  * without manually threading `{ signal }` into every request.
  */
 export function bindAbortSignalToClient(client: ApiClient, defaultSignal: AbortSignal): ApiClient {
-    const withSignal = <TBody>(options?: RequestOptions<TBody>): RequestOptions<TBody> => {
+    const withSignal = <TBody, TData>(options?: RequestOptions<TBody, TData>): RequestOptions<TBody, TData> => {
         if (!options?.signal) {
             return { ...options, signal: defaultSignal };
         }
@@ -189,15 +260,21 @@ export function bindAbortSignalToClient(client: ApiClient, defaultSignal: AbortS
     };
 
     return {
-        request: <TData, TBody = unknown>(method: HttpMethod, path: string, options?: RequestOptions<TBody>) =>
+        request: <TData, TBody = unknown>(method: HttpMethod, path: string, options?: RequestOptions<TBody, TData>) =>
             client.request<TData, TBody>(method, path, withSignal(options)),
-        get: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) =>
+        get: <TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>) =>
             client.get<TData>(path, withSignal(options)),
-        post: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
-            client.post<TData, TBody>(path, body, withSignal(options)),
-        put: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
-            client.put<TData, TBody>(path, body, withSignal(options)),
-        delete: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) =>
+        post: <TData, TBody = unknown>(
+            path: string,
+            body?: TBody,
+            options?: Omit<RequestOptions<TBody, TData>, 'body'>,
+        ) => client.post<TData, TBody>(path, body, withSignal(options)),
+        put: <TData, TBody = unknown>(
+            path: string,
+            body?: TBody,
+            options?: Omit<RequestOptions<TBody, TData>, 'body'>,
+        ) => client.put<TData, TBody>(path, body, withSignal(options)),
+        delete: <TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>) =>
             client.delete<TData>(path, withSignal(options)),
         loading: client.loading,
         interceptors: client.interceptors,

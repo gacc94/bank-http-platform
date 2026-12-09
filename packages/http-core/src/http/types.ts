@@ -15,12 +15,19 @@ export interface RetryConfig {
     maxAttempts: number;
     /** Base delay in milliseconds before exponential backoff (`baseDelayMs * 2^attempt`). */
     baseDelayMs?: number;
-    /** Upper cap in milliseconds for any single backoff delay. */
+    /** Upper cap in milliseconds for any single backoff delay (also caps `Retry-After`). */
     maxDelayMs?: number;
+    /**
+     * Enables full jitter (`random() * cappedDelay`) on exponential backoff to
+     * prevent synchronized thundering-herd retries. Defaults to `true`.
+     */
+    jitter?: boolean;
     /**
      * Explicit opt-in to retry non-idempotent methods such as `POST`.
      * Disabled by default to prevent duplicate banking operations (e.g. double
      * movement registration) when a request times out after reaching the server.
+     * When enabled, `ApiClient` automatically attaches a stable `Idempotency-Key`
+     * header across retry attempts if the caller did not supply one.
      */
     retryOnNonIdempotent?: boolean;
     /** Custom predicate overriding the default transient-error retry check. */
@@ -81,16 +88,28 @@ export type NextFn = (request: NormalizedRequest) => Promise<HttpResponse<unknow
  */
 export type HttpInterceptor = (request: NormalizedRequest, next: NextFn) => Promise<HttpResponse<unknown>>;
 
-export interface RequestOptions<TBody = unknown> {
+export interface RequestOptions<TBody = unknown, TData = unknown> {
     headers?: Record<string, string>;
     params?: QueryParams;
     body?: TBody;
+    /** Per-attempt transport timeout in milliseconds. */
     timeoutMs?: number;
+    /**
+     * Optional total wall-clock budget in milliseconds spanning all retry attempts
+     * and backoff waits. Fails with non-retryable `TIMEOUT_ERROR` when exceeded.
+     */
+    deadlineMs?: number;
     signal?: AbortSignal;
     /** Per-request override for Fetch `credentials` (`same-origin` | `include` | `omit`). */
     credentials?: RequestCredentials;
     /** Set to `false` to explicitly disable instance-level retries for this call. */
     retry?: RetryConfig | false;
+    /**
+     * Optional runtime validator/adapter (e.g. Zod/Valibot or DTO mapper) applied to
+     * `response.data`. Any thrown error is normalized to non-retryable `PARSE_ERROR`
+     * preserving HTTP `status` and `correlationId`.
+     */
+    parse?: (raw: unknown) => TData;
     /**
      * Optional key used by `LoadingManager` to track granular loading state.
      * Defaults to the normalized request path (e.g. `/accounts`) so consumers do
@@ -104,9 +123,9 @@ export interface RequestOptions<TBody = unknown> {
 /**
  * Declarative HTTP request descriptor accepted by `PlatformClient.resource()`
  * and `PlatformClient.mutation()`. Mirrors `RequestOptions` without exposing
- * `signal`, since resource cancellation is managed automatically.
+ * `signal` (managed automatically) or `parse` (configured on resource/mutation options).
  */
-export interface ResourceRequest<TBody = unknown> extends Omit<RequestOptions<TBody>, 'signal'> {
+export interface ResourceRequest<TBody = unknown> extends Omit<RequestOptions<TBody>, 'signal' | 'parse'> {
     readonly url: string;
     readonly method?: HttpMethod;
 }
@@ -118,6 +137,8 @@ export interface HttpClientConfig {
     headers?: Record<string, string>;
     /** Default timeout in milliseconds per transport attempt (defaults to `10_000`). */
     timeoutMs?: number;
+    /** Optional default total deadline in milliseconds across all retry attempts and backoff sleeps. */
+    deadlineMs?: number;
     /** Default Fetch credentials mode (e.g. `'include'` for cross-origin BFF `HttpOnly` cookie sessions). */
     credentials?: RequestCredentials;
     /** Default retry policy for transient errors on idempotent methods. */
@@ -141,20 +162,20 @@ export interface ApiClient {
     request<TData, TBody = unknown>(
         method: HttpMethod,
         path: string,
-        options?: RequestOptions<TBody>,
+        options?: RequestOptions<TBody, TData>,
     ): Promise<HttpResponse<TData>>;
-    get<TData>(path: string, options?: Omit<RequestOptions, 'body'>): Promise<HttpResponse<TData>>;
+    get<TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>): Promise<HttpResponse<TData>>;
     post<TData, TBody = unknown>(
         path: string,
         body?: TBody,
-        options?: Omit<RequestOptions<TBody>, 'body'>,
+        options?: Omit<RequestOptions<TBody, TData>, 'body'>,
     ): Promise<HttpResponse<TData>>;
     put<TData, TBody = unknown>(
         path: string,
         body?: TBody,
-        options?: Omit<RequestOptions<TBody>, 'body'>,
+        options?: Omit<RequestOptions<TBody, TData>, 'body'>,
     ): Promise<HttpResponse<TData>>;
-    delete<TData>(path: string, options?: Omit<RequestOptions, 'body'>): Promise<HttpResponse<TData>>;
+    delete<TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>): Promise<HttpResponse<TData>>;
     readonly loading: LoadingManager;
     readonly interceptors: InterceptorManager;
 }

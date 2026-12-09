@@ -8,6 +8,8 @@ const BASE_URL = 'http://bank.local/api';
 
 let flakyGetAttempts = 0;
 let flakyPostAttempts = 0;
+let badGatewayHtmlAttempts = 0;
+let retryablePostKeys: Array<string | null> = [];
 
 const server = setupServer(
     http.post(`${BASE_URL}/movements`, () =>
@@ -47,6 +49,25 @@ const server = setupServer(
         flakyPostAttempts += 1;
         return MswResponse.json({ message: 'Service unavailable' }, { status: 503 });
     }),
+
+    http.get(`${BASE_URL}/gateway-html-502`, () => {
+        badGatewayHtmlAttempts += 1;
+        if (badGatewayHtmlAttempts === 1) {
+            return new MswResponse('<html>502 Bad Gateway</html>', {
+                status: 502,
+                headers: { 'content-type': 'application/json' },
+            });
+        }
+        return MswResponse.json({ recoveredFromGatewayHtml: true });
+    }),
+
+    http.post(`${BASE_URL}/idempotent-post`, ({ request }) => {
+        retryablePostKeys.push(request.headers.get('idempotency-key'));
+        if (retryablePostKeys.length === 1) {
+            return MswResponse.json({ message: 'Temporarily unavailable' }, { status: 503 });
+        }
+        return MswResponse.json({ id: 'mov-safe-1' }, { status: 201 });
+    }),
 );
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -54,6 +75,8 @@ afterEach(() => {
     server.resetHandlers();
     flakyGetAttempts = 0;
     flakyPostAttempts = 0;
+    badGatewayHtmlAttempts = 0;
+    retryablePostKeys = [];
 });
 afterAll(() => server.close());
 
@@ -149,5 +172,31 @@ describe('ApiClient error normalization & resilience integration (MSW)', () => {
             status: 503,
         });
         expect(flakyPostAttempts).toBe(1);
+    });
+
+    it('retries a 502 gateway response with invalid JSON HTML body instead of failing with PARSE_ERROR', async () => {
+        const client = createApiClient({
+            baseUrl: BASE_URL,
+            retry: { maxAttempts: 1, baseDelayMs: 0 },
+        });
+
+        const res = await client.get<{ recoveredFromGatewayHtml: boolean }>('/gateway-html-502');
+
+        expect(res.data.recoveredFromGatewayHtml).toBe(true);
+        expect(badGatewayHtmlAttempts).toBe(2);
+    });
+
+    it('reuses one stable Idempotency-Key across retries when retryOnNonIdempotent is enabled on POST', async () => {
+        const client = createApiClient({
+            baseUrl: BASE_URL,
+            retry: { maxAttempts: 1, baseDelayMs: 0, retryOnNonIdempotent: true },
+        });
+
+        const res = await client.post<{ id: string }>('/idempotent-post', { amount: 250 });
+
+        expect(res.data.id).toBe('mov-safe-1');
+        expect(retryablePostKeys).toHaveLength(2);
+        expect(retryablePostKeys[0]).toBeTruthy();
+        expect(retryablePostKeys[0]).toBe(retryablePostKeys[1]);
     });
 });

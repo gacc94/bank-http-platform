@@ -139,6 +139,18 @@ describe('createHttpStatusError', () => {
         });
     });
 
+    it('marks HTTP 408 Request Timeout as retryable HTTP_CLIENT_ERROR', () => {
+        const raw = { status: 408, ok: false, headers: new Headers(), data: null };
+
+        const error = createHttpStatusError(raw, 'corr-408');
+
+        expect(error).toMatchObject({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 408,
+            retryable: true,
+        });
+    });
+
     it('marks HTTP 429 Too Many Requests as retryable HTTP_CLIENT_ERROR', () => {
         const raw = { status: 429, ok: false, headers: new Headers(), data: null };
 
@@ -173,6 +185,49 @@ describe('createHttpStatusError', () => {
             status: 500,
             retryable: false,
         });
+    });
+
+    it('parses numeric Retry-After seconds header into retryAfterMs and preserves it across error.with()', () => {
+        const raw = {
+            status: 429,
+            ok: false,
+            headers: new Headers({ 'Retry-After': '3' }),
+            data: null,
+        };
+
+        const error = createHttpStatusError(raw, 'corr-429').with({ message: 'Too many attempts' });
+
+        expect({ retryAfterMs: error.retryAfterMs, message: error.message }).toEqual({
+            retryAfterMs: 3_000,
+            message: 'Too many attempts',
+        });
+    });
+
+    it('parses HTTP-date Retry-After header into a bounded non-negative millisecond delay', () => {
+        const futureDate = new Date(Date.now() + 2_000).toUTCString();
+        const raw = {
+            status: 503,
+            ok: false,
+            headers: new Headers({ 'Retry-After': futureDate }),
+            data: null,
+        };
+
+        const error = createHttpStatusError(raw, 'corr-503');
+
+        expect(error.retryAfterMs !== undefined && error.retryAfterMs >= 500 && error.retryAfterMs <= 3_000).toBe(true);
+    });
+
+    it('ignores invalid Retry-After header values safely', () => {
+        const raw = {
+            status: 503,
+            ok: false,
+            headers: new Headers({ 'Retry-After': 'not-a-valid-delay' }),
+            data: null,
+        };
+
+        const error = createHttpStatusError(raw, 'corr-503');
+
+        expect(error.retryAfterMs).toBeUndefined();
     });
 });
 
