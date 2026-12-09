@@ -25,10 +25,9 @@ const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
 });
 
 describe('provideHttpPlatform composable features', () => {
-    it('executes withHttpInterceptors inside the Angular injection context so inject() works asynchronously', async () => {
+    it('executes withHttpInterceptors inside the Angular injection context so inject() works', async () => {
         const AUTH_TOKEN = new InjectionToken<string>('AUTH_TOKEN');
         const transport = okTransport();
-
         TestBed.configureTestingModule({
             providers: [
                 { provide: AUTH_TOKEN, useValue: 'Bearer angular-di-token' },
@@ -46,8 +45,8 @@ describe('provideHttpPlatform composable features', () => {
                 ),
             ],
         });
-
         const api = TestBed.runInInjectionContext(() => injectApiClient());
+
         await api.get('/accounts');
 
         expect(transport.send).toHaveBeenCalledWith(
@@ -58,9 +57,13 @@ describe('provideHttpPlatform composable features', () => {
     });
 
     it('registers and automatically ejects withHttpInterceptors on a pre-constructed PlatformClient', async () => {
-        const transport = okTransport();
-        const sharedClient = createPlatformClient({ baseUrl: 'http://bank.local/api', transport });
-
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: { ok: true },
+        });
+        const sharedClient = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
         TestBed.configureTestingModule({
             providers: [
                 provideHttpPlatform(
@@ -71,24 +74,23 @@ describe('provideHttpPlatform composable features', () => {
                 ),
             ],
         });
-
         const api = TestBed.runInInjectionContext(() => injectApiClient());
-        await api.get('/accounts');
-        expect(transport.send).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                headers: expect.objectContaining({ 'X-Scoped': 'active' }),
-            }),
-        );
 
+        await api.get('/accounts');
         TestBed.resetTestingModule();
         await sharedClient.http.get('/accounts');
-        const lastCall = (transport.send as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0] as NormalizedRequest;
-        expect(lastCall.headers['X-Scoped']).toBeUndefined();
+
+        expect({
+            whileScoped: send.mock.calls[0]?.[0]?.headers['X-Scoped'],
+            afterDestroy: send.mock.calls[1]?.[0]?.headers['X-Scoped'],
+        }).toEqual({
+            whileScoped: 'active',
+            afterDestroy: undefined,
+        });
     });
 
     it('forwards base headers and credentials from HttpClientConfig cleanly', async () => {
         const transport = okTransport();
-
         TestBed.configureTestingModule({
             providers: [
                 provideHttpPlatform({
@@ -99,8 +101,8 @@ describe('provideHttpPlatform composable features', () => {
                 }),
             ],
         });
-
         const api = TestBed.runInInjectionContext(() => injectApiClient());
+
         await api.get('/accounts');
 
         expect(transport.send).toHaveBeenCalledWith(
@@ -122,7 +124,6 @@ describe('provideHttpPlatform composable features', () => {
                 return { status: 200, ok: true, headers: new Headers(), data: { recovered: true } };
             },
         };
-
         TestBed.configureTestingModule({
             providers: [
                 provideHttpPlatform(
@@ -131,12 +132,14 @@ describe('provideHttpPlatform composable features', () => {
                 ),
             ],
         });
-
         const api = TestBed.runInInjectionContext(() => injectApiClient());
+
         const res = await api.get<{ recovered: boolean }>('/accounts');
 
-        expect(attempts).toBe(2);
-        expect(res.data).toEqual({ recovered: true });
+        expect({ attempts, data: res.data }).toEqual({
+            attempts: 2,
+            data: { recovered: true },
+        });
     });
 
     it('composes multiple withHttpErrorMapper features with Angular DI support', async () => {
@@ -149,7 +152,6 @@ describe('provideHttpPlatform composable features', () => {
                 data: { message: 'Internal failure' },
             }),
         };
-
         TestBed.configureTestingModule({
             providers: [
                 { provide: PREFIX_TOKEN, useValue: '[BCP]' },
@@ -160,9 +162,11 @@ describe('provideHttpPlatform composable features', () => {
                 ),
             ],
         });
-
         const api = TestBed.runInInjectionContext(() => injectApiClient());
-        await expect(api.get('/accounts')).rejects.toMatchObject({
+
+        const promise = api.get('/accounts');
+
+        await expect(promise).rejects.toMatchObject({
             message: '[BCP] Internal failure (mapped)',
         });
     });
@@ -178,7 +182,6 @@ describe('provideHttpPlatform composable features', () => {
                 data: { message: 'Session expired' },
             }),
         };
-
         TestBed.configureTestingModule({
             providers: [
                 { provide: LOGGER_TOKEN, useValue: (msg: string) => logged.push(msg) },
@@ -194,9 +197,13 @@ describe('provideHttpPlatform composable features', () => {
                 ),
             ],
         });
-
         const api = TestBed.runInInjectionContext(() => injectApiClient());
-        await expect(api.get('/accounts')).rejects.toMatchObject({ status: 401 });
-        expect(logged).toEqual(['401:Session expired']);
+
+        const error = await api.get('/accounts').catch((err: unknown) => err);
+
+        expect({ error, logged }).toEqual({
+            error: expect.objectContaining({ status: 401 }),
+            logged: ['401:Session expired'],
+        });
     });
 });

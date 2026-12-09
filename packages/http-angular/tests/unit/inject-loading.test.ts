@@ -19,27 +19,34 @@ describe('injectHttpLoading', () => {
                     resolvers.push(resolve);
                 }),
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const isGlobalLoading = TestBed.runInInjectionContext(() => injectHttpLoading());
         const api = TestBed.runInInjectionContext(() => injectApiClient());
 
-        expect(isGlobalLoading()).toBe(false);
-
+        const beforeRequests = isGlobalLoading();
         const req1 = api.get('/accounts');
         const req2 = api.get('/movements');
-        expect(isGlobalLoading()).toBe(true);
-
+        const whileBothPending = isGlobalLoading();
         resolvers[0]?.({ status: 200, ok: true, headers: new Headers(), data: [] });
         await req1;
-        expect(isGlobalLoading()).toBe(true);
-
+        const afterFirstCompletes = isGlobalLoading();
         resolvers[1]?.({ status: 200, ok: true, headers: new Headers(), data: [] });
         await req2;
-        expect(isGlobalLoading()).toBe(false);
+        const afterAllComplete = isGlobalLoading();
+
+        expect({
+            beforeRequests,
+            whileBothPending,
+            afterFirstCompletes,
+            afterAllComplete,
+        }).toEqual({
+            beforeRequests: false,
+            whileBothPending: true,
+            afterFirstCompletes: true,
+            afterAllComplete: false,
+        });
     });
 
     it('unsubscribes automatically from LoadingManager when the host injector is destroyed', () => {
@@ -51,17 +58,20 @@ describe('injectHttpLoading', () => {
                 }),
             ],
         });
-
         const parentInjector = TestBed.inject(EnvironmentInjector);
         const childInjector = createEnvironmentInjector([], parentInjector);
         const api = TestBed.runInInjectionContext(() => injectApiClient());
-
         runInInjectionContext(childInjector, () => {
             injectHttpLoading();
         });
-        expect(api.loading.hasObservers).toBe(true);
 
+        const observedBeforeDestroy = api.loading.hasObservers;
         childInjector.destroy();
-        expect(api.loading.hasObservers).toBe(false);
+        const observedAfterDestroy = api.loading.hasObservers;
+
+        expect({ observedBeforeDestroy, observedAfterDestroy }).toEqual({
+            observedBeforeDestroy: true,
+            observedAfterDestroy: false,
+        });
     });
 });

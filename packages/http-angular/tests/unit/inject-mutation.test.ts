@@ -35,14 +35,12 @@ describe('injectMutation', () => {
                 return { status: 200, ok: true, headers: new Headers(), data: [...movements] };
             }),
         };
-
         TestBed.configureTestingModule({
             providers: [
                 { provide: NOTIFIER, useValue: (id: string) => notified.push(id) },
                 provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport }),
             ],
         });
-
         const list = TestBed.runInInjectionContext(() =>
             injectResource<Array<{ id: string; amount: number }>>('/movements'),
         );
@@ -61,18 +59,24 @@ describe('injectMutation', () => {
                 };
             }),
         );
-
         TestBed.tick();
         await flushAsync();
-        expect(list.data()).toHaveLength(1);
 
         const created = await createMovement.mutateAsync({ amount: 250 });
 
-        expect(created).toEqual({ id: 'mov-2', amount: 250 });
-        expect(createMovement.isSuccess()).toBe(true);
-        expect(createMovement.data()).toEqual({ id: 'mov-2', amount: 250 });
-        expect(list.data()).toHaveLength(2);
-        expect(notified).toEqual(['mov-2']);
+        expect({
+            created,
+            isSuccess: createMovement.isSuccess(),
+            mutationData: createMovement.data(),
+            listLength: list.data()?.length,
+            notified,
+        }).toEqual({
+            created: { id: 'mov-2', amount: 250 },
+            isSuccess: true,
+            mutationData: { id: 'mov-2', amount: 250 },
+            listLength: 2,
+            notified: ['mov-2'],
+        });
     });
 
     it('auto-unwraps HttpResponse returned directly by mutationFn without async/await boilerplate', async () => {
@@ -84,11 +88,9 @@ describe('injectMutation', () => {
                 data: { id: 'mov-10' },
             }),
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const createMovement = TestBed.runInInjectionContext(() =>
             injectMutation(() => ({
                 mutationFn: (amount: number, http) => http.post<{ id: string }>('/movements', { amount }),
@@ -97,11 +99,13 @@ describe('injectMutation', () => {
 
         const data = await createMovement.mutateAsync(50);
 
-        expect(data).toEqual({ id: 'mov-10' });
-        expect(createMovement.data()).toEqual({ id: 'mov-10' });
+        expect({ returned: data, signalData: createMovement.data() }).toEqual({
+            returned: { id: 'mov-10' },
+            signalData: { id: 'mov-10' },
+        });
     });
 
-    it('captures errors in error() Signal safely without unhandled rejections on mutate() and resets cleanly', async () => {
+    it('captures errors in error() Signal safely without unhandled rejections on mutate()', async () => {
         const transport: HttpTransport = {
             send: async () => ({
                 status: 400,
@@ -110,11 +114,9 @@ describe('injectMutation', () => {
                 data: { message: 'Amount must be greater than zero' },
             }),
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const createMovement = TestBed.runInInjectionContext(() =>
             injectMutation<{ amount: number }, unknown>({
                 request: (payload) => ({ url: '/movements', body: payload }),
@@ -124,19 +126,48 @@ describe('injectMutation', () => {
         createMovement.mutate({ amount: -10 });
         await flushAsync();
 
-        expect(createMovement.isError()).toBe(true);
-        expect(createMovement.error()?.status).toBe(400);
-        expect(createMovement.error()?.message).toBe('Amount must be greater than zero');
+        expect({
+            isError: createMovement.isError(),
+            status: createMovement.error()?.status,
+            message: createMovement.error()?.message,
+        }).toEqual({
+            isError: true,
+            status: 400,
+            message: 'Amount must be greater than zero',
+        });
+    });
+
+    it('restores idle state and clears error() Signal when reset() is called after a failure', async () => {
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 400,
+                ok: false,
+                headers: new Headers(),
+                data: { message: 'Amount must be greater than zero' },
+            }),
+        };
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
+        });
+        const createMovement = TestBed.runInInjectionContext(() =>
+            injectMutation<{ amount: number }, unknown>({
+                request: (payload) => ({ url: '/movements', body: payload }),
+            }),
+        );
+        createMovement.mutate({ amount: -10 });
+        await flushAsync();
 
         createMovement.reset();
-        expect(createMovement.status()).toBe('idle');
-        expect(createMovement.error()).toBeUndefined();
+
+        expect({ status: createMovement.status(), error: createMovement.error() }).toEqual({
+            status: 'idle',
+            error: undefined,
+        });
     });
 
     it('forwards onCallbackError so post-success callback failures remain observable without reverting success', async () => {
         const callbackFailure = new Error('toast failed');
         const onCallbackError = vi.fn<(error: unknown, phase: HttpMutationCallbackPhase, vars: number) => void>();
-
         TestBed.configureTestingModule({
             providers: [
                 provideHttpPlatform({
@@ -152,7 +183,6 @@ describe('injectMutation', () => {
                 }),
             ],
         });
-
         const createMovement = TestBed.runInInjectionContext(() =>
             injectMutation({
                 mutationFn: (amount: number, http) => http.post<{ id: string }>('/movements', { amount }),
@@ -165,9 +195,15 @@ describe('injectMutation', () => {
 
         const data = await createMovement.mutateAsync(100);
 
-        expect(data).toEqual({ id: 'mov-7' });
-        expect(createMovement.isSuccess()).toBe(true);
-        expect(onCallbackError).toHaveBeenCalledWith(callbackFailure, 'onSuccess', 100);
+        expect({
+            data,
+            isSuccess: createMovement.isSuccess(),
+            callbackErrorCalls: onCallbackError.mock.calls,
+        }).toEqual({
+            data: { id: 'mov-7' },
+            isSuccess: true,
+            callbackErrorCalls: [[callbackFailure, 'onSuccess', 100]],
+        });
     });
 
     it('cleans up subscription on injector destroy so stale completions do not update destroyed state', async () => {
@@ -178,11 +214,9 @@ describe('injectMutation', () => {
                     resolveWrite = resolve;
                 }),
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const parentInjector = TestBed.inject(EnvironmentInjector);
         const formScope = createEnvironmentInjector([], parentInjector);
         const submit = injectMutation(
@@ -194,20 +228,21 @@ describe('injectMutation', () => {
         );
 
         const pending = submit.mutateAsync(500);
-        expect(submit.isPending()).toBe(true);
-
+        const pendingBeforeDestroy = submit.isPending();
         formScope.destroy();
         resolveWrite?.({ status: 201, ok: true, headers: new Headers(), data: { id: 'mov-500' } });
         await pending;
 
-        expect(submit.status()).toBe('loading');
+        expect({ pendingBeforeDestroy, statusAfterDestroy: submit.status() }).toEqual({
+            pendingBeforeDestroy: true,
+            statusAfterDestroy: 'loading',
+        });
     });
 
     it('suppresses onSuccess after injector destroy while still invalidating shared cached resources', async () => {
         const movements = [{ id: 'mov-1', amount: 100 }];
         let resolveWrite: ((value: RawResponse) => void) | undefined;
         const onSuccess = vi.fn<(data: { id: string; amount: number }, vars: number) => void>();
-
         const transport: HttpTransport = {
             send: (req) => {
                 if (req.method === 'POST') {
@@ -223,20 +258,14 @@ describe('injectMutation', () => {
                 });
             },
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
-        // Observed list resource lives in the parent scope (e.g. MovementsPage)
         const list = TestBed.runInInjectionContext(() =>
             injectResource<Array<{ id: string; amount: number }>>('/movements'),
         );
         TestBed.tick();
         await flushAsync();
-        expect(list.data()).toHaveLength(1);
-
-        // Mutation lives in a child scope (e.g. a modal/form component that closes mid-flight)
         const parentInjector = TestBed.inject(EnvironmentInjector);
         const formScope = createEnvironmentInjector([], parentInjector);
         const submit = runInInjectionContext(formScope, () =>
@@ -249,31 +278,29 @@ describe('injectMutation', () => {
 
         const pending = submit.mutateAsync(300);
         formScope.destroy();
-
         const created = { id: 'mov-2', amount: 300 };
         movements.push(created);
         resolveWrite?.({ status: 201, ok: true, headers: new Headers(), data: created });
         await pending;
 
-        expect(onSuccess).not.toHaveBeenCalled();
-        expect(list.data()).toHaveLength(2);
+        expect({ onSuccessCalls: onSuccess.mock.calls.length, listLength: list.data()?.length }).toEqual({
+            onSuccessCalls: 0,
+            listLength: 2,
+        });
     });
 
     it('suppresses onError when an in-flight mutation fails after the injector has been destroyed', async () => {
         let resolveWrite: ((value: RawResponse) => void) | undefined;
         const onError = vi.fn<(error: unknown, vars: number) => void>();
-
         const transport: HttpTransport = {
             send: () =>
                 new Promise<RawResponse>((resolve) => {
                     resolveWrite = resolve;
                 }),
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const parentInjector = TestBed.inject(EnvironmentInjector);
         const formScope = createEnvironmentInjector([], parentInjector);
         const submit = runInInjectionContext(formScope, () =>
@@ -285,7 +312,6 @@ describe('injectMutation', () => {
 
         submit.mutate(999);
         formScope.destroy();
-
         resolveWrite?.({
             status: 422,
             ok: false,

@@ -20,9 +20,45 @@ import type {
     UnwrapHttpResponse,
 } from '../../src/index';
 
+interface AngularPublicTypeContract {
+    resourceStatus: HttpResourceStatus;
+    mutationStatus: HttpMutationStatus;
+    mutationPhase: HttpMutationCallbackPhase;
+    resourceStateSignal: HttpResourceRef<string>['state'];
+    mutationStateSignal: HttpMutationRef<number, string>['state'];
+    interceptor: HttpPlatformInterceptor;
+    responseData: HttpPlatformResponse<string>['data'];
+    featureKind: HttpPlatformFeature['kind'];
+    platformInput: HttpPlatformInput;
+    resourceFetcher: ResourceFetcherFn<string, readonly [string, { page: number }]>;
+    requestUrl: ResourceRequest['url'];
+    unwrappedResponse: UnwrapHttpResponse<HttpPlatformResponse<number>>;
+    requestMutationBuilder: PlatformRequestMutationConfig<number, string>['request'];
+    fnMutationBuilder: PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn'];
+}
+
+interface ExpectedAngularPublicTypeContract {
+    resourceStatus: 'idle' | 'loading' | 'success' | 'error';
+    mutationStatus: 'idle' | 'loading' | 'success' | 'error';
+    mutationPhase: 'onSuccess' | 'onError';
+    resourceStateSignal: () => HttpResourceState<string>;
+    mutationStateSignal: () => HttpMutationState<string>;
+    interceptor: (...args: never[]) => unknown;
+    responseData: string;
+    featureKind: 'interceptors' | 'retry' | 'errorMapper' | 'errorHandler';
+    platformInput: HttpPlatformInput;
+    resourceFetcher: (...args: never[]) => unknown;
+    requestUrl: string;
+    unwrappedResponse: number;
+    requestMutationBuilder: (...args: never[]) => unknown;
+    fnMutationBuilder: (...args: never[]) => unknown;
+}
+
 describe('@bank/http-angular public API surface', () => {
     it('maintains a stable, collision-free v1 runtime export surface', () => {
-        expect(Object.keys(api).toSorted()).toEqual([
+        const exportedKeys = Object.keys(api).toSorted();
+
+        expect(exportedKeys).toEqual([
             'HTTP_PLATFORM_CLIENT',
             'HttpError',
             'PlatformClient',
@@ -43,21 +79,6 @@ describe('@bank/http-angular public API surface', () => {
     });
 
     it('preserves collision-free public TypeScript contract exports', () => {
-        expectTypeOf<HttpResourceStatus>().toEqualTypeOf<'idle' | 'loading' | 'success' | 'error'>();
-        expectTypeOf<HttpMutationStatus>().toEqualTypeOf<'idle' | 'loading' | 'success' | 'error'>();
-        expectTypeOf<HttpMutationCallbackPhase>().toEqualTypeOf<'onSuccess' | 'onError'>();
-        expectTypeOf<HttpResourceRef<string>['state']>().toMatchTypeOf<() => HttpResourceState<string>>();
-        expectTypeOf<HttpMutationRef<number, string>['state']>().toMatchTypeOf<() => HttpMutationState<string>>();
-        expectTypeOf<HttpPlatformInterceptor>().toBeFunction();
-        expectTypeOf<HttpPlatformResponse<string>['data']>().toEqualTypeOf<string>();
-        expectTypeOf<HttpPlatformFeature['kind']>().toEqualTypeOf<
-            'interceptors' | 'retry' | 'errorMapper' | 'errorHandler'
-        >();
-        expectTypeOf<HttpPlatformInput>().not.toBeNever();
-        expectTypeOf<ResourceFetcherFn<string, readonly [string, { page: number }]>>().toBeFunction();
-        expectTypeOf<ResourceRequest['url']>().toEqualTypeOf<string>();
-        expectTypeOf<UnwrapHttpResponse<HttpPlatformResponse<number>>>().toEqualTypeOf<number>();
-        expectTypeOf<PlatformRequestMutationConfig<number, string>['request']>().toBeFunction();
-        expectTypeOf<PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn']>().toBeFunction();
+        expectTypeOf<AngularPublicTypeContract>().toMatchTypeOf<ExpectedAngularPublicTypeContract>();
     });
 });

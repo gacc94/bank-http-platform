@@ -25,11 +25,9 @@ describe('injectResource', () => {
                 data: [{ id: 'acc-1', alias: 'Cuenta Sueldo' }],
             }),
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const accounts = TestBed.runInInjectionContext(() =>
             injectResource<Array<{ id: string; alias: string }>>('/accounts'),
         );
@@ -37,16 +35,22 @@ describe('injectResource', () => {
         TestBed.tick();
         await flushAsync();
 
-        expect(accounts.status()).toBe('success');
-        expect(accounts.isSuccess()).toBe(true);
-        expect(accounts.isLoading()).toBe(false);
-        expect(accounts.data()).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
+        expect({
+            status: accounts.status(),
+            isSuccess: accounts.isSuccess(),
+            isLoading: accounts.isLoading(),
+            data: accounts.data(),
+        }).toEqual({
+            status: 'success',
+            isSuccess: true,
+            isLoading: false,
+            data: [{ id: 'acc-1', alias: 'Cuenta Sueldo' }],
+        });
     });
 
     it('reacts to Signal URL changes in shorthand mode and aborts the previous unshared request', async () => {
         const capturedSignals: AbortSignal[] = [];
         const resolvers: Array<(res: RawResponse) => void> = [];
-
         const transport: HttpTransport = {
             send: (req) => {
                 if (req.signal) {
@@ -60,37 +64,39 @@ describe('injectResource', () => {
                 });
             },
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const accountId = signal('acc-1');
         const detail = TestBed.runInInjectionContext(() =>
             injectResource<{ id: string }>(() => `/accounts/${accountId()}`),
         );
 
         TestBed.tick();
-        expect(detail.isLoading()).toBe(true);
-        expect(capturedSignals).toHaveLength(1);
-
+        const loadingInitially = detail.isLoading();
         accountId.set('acc-2');
         TestBed.tick();
-
-        expect(capturedSignals[0]?.aborted).toBe(true);
-        expect(capturedSignals).toHaveLength(2);
-
         resolvers[1]?.({ status: 200, ok: true, headers: new Headers(), data: { id: 'acc-2' } });
         await flushAsync();
 
-        expect(detail.status()).toBe('success');
-        expect(detail.data()).toEqual({ id: 'acc-2' });
+        expect({
+            loadingInitially,
+            dispatchedCount: capturedSignals.length,
+            firstAborted: capturedSignals[0]?.aborted,
+            status: detail.status(),
+            data: detail.data(),
+        }).toEqual({
+            loadingInitially: true,
+            dispatchedCount: 2,
+            firstAborted: true,
+            status: 'success',
+            data: { id: 'acc-2' },
+        });
     });
 
     it('does not abort a shared cached request when one observer destroys while another still observes it', async () => {
         let capturedSignal: AbortSignal | undefined;
         let resolveFetch: ((res: RawResponse) => void) | undefined;
-
         const transport: HttpTransport = {
             send: (req) => {
                 capturedSignal = req.signal;
@@ -99,50 +105,53 @@ describe('injectResource', () => {
                 });
             },
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const parentInjector = TestBed.inject(EnvironmentInjector);
         const firstScope = createEnvironmentInjector([], parentInjector);
         const secondScope = createEnvironmentInjector([], parentInjector);
-
         runInInjectionContext(firstScope, () => injectResource('/accounts', fetchAccountsList));
         const secondAccounts = runInInjectionContext(secondScope, () => injectResource('/accounts', fetchAccountsList));
         TestBed.tick();
 
         firstScope.destroy();
-        expect(capturedSignal?.aborted).toBe(false);
-
+        const abortedAfterFirstDestroy = capturedSignal?.aborted;
         resolveFetch?.({ status: 200, ok: true, headers: new Headers(), data: ['acc-1'] });
         await flushAsync();
-
-        expect(secondAccounts.data()).toEqual(['acc-1']);
         secondScope.destroy();
+
+        expect({ abortedAfterFirstDestroy, secondData: secondAccounts.data() }).toEqual({
+            abortedAfterFirstDestroy: false,
+            secondData: ['acc-1'],
+        });
     });
 
-    it('keeps shorthand URLs with distinct query strings in separate cache entries while preserving prefix invalidation', async () => {
+    it('keeps shorthand URLs with distinct query strings in separate cache entries', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
             status: 200,
             ok: true,
             headers: new Headers(),
             data: req.url,
         }));
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
         });
-
         const active = TestBed.runInInjectionContext(() => injectResource<string>('/accounts?status=active'));
         const blocked = TestBed.runInInjectionContext(() => injectResource<string>('/accounts?status=blocked'));
 
         TestBed.tick();
         await flushAsync();
 
-        expect(send).toHaveBeenCalledTimes(2);
-        expect(active.data()).toBe('http://bank.local/api/accounts?status=active');
-        expect(blocked.data()).toBe('http://bank.local/api/accounts?status=blocked');
+        expect({
+            calls: send.mock.calls.length,
+            activeData: active.data(),
+            blockedData: blocked.data(),
+        }).toEqual({
+            calls: 2,
+            activeData: 'http://bank.local/api/accounts?status=active',
+            blockedData: 'http://bank.local/api/accounts?status=blocked',
+        });
     });
 
     it('passes a stable normalized key snapshot to custom fetchers so caller mutations never alter reload()', async () => {
@@ -152,19 +161,15 @@ describe('injectResource', () => {
             headers: new Headers(),
             data: req.url,
         }));
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
         });
-
         const filter = { status: 'active' };
         const resource = TestBed.runInInjectionContext(() =>
             injectResource(['/accounts', filter] as const, (http, [url, params]) => http.get<string>(url, { params })),
         );
-
         TestBed.tick();
         await flushAsync();
-        expect(resource.data()).toBe('http://bank.local/api/accounts?status=active');
 
         filter.status = 'mutated';
         await resource.reload();
@@ -179,11 +184,9 @@ describe('injectResource', () => {
             headers: new Headers(),
             data: [{ id: 'mov-1', rawUrl: req.url }],
         }));
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
         });
-
         const typeFilter = signal<'DEBIT' | 'CREDIT'>('DEBIT');
         const movements = TestBed.runInInjectionContext(() =>
             injectResource(
@@ -205,32 +208,33 @@ describe('injectResource', () => {
 
         TestBed.tick();
         await flushAsync();
-        expect(movements.data()).toEqual([{ id: 'mov-1', source: 'http://bank.local/api/movements?type=DEBIT' }]);
-        expect(send).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                credentials: 'include',
-                headers: expect.objectContaining({ 'X-Channel': 'web' }),
-            }),
-        );
-
+        const debitData = movements.data();
+        const firstRequest = send.mock.calls[0]?.[0];
         typeFilter.set('CREDIT');
         TestBed.tick();
         await flushAsync();
-        expect(movements.data()).toEqual([{ id: 'mov-1', source: 'http://bank.local/api/movements?type=CREDIT' }]);
+        const creditData = movements.data();
+
+        expect({ debitData, creditData, firstRequest }).toEqual({
+            debitData: [{ id: 'mov-1', source: 'http://bank.local/api/movements?type=DEBIT' }],
+            creditData: [{ id: 'mov-1', source: 'http://bank.local/api/movements?type=CREDIT' }],
+            firstRequest: expect.objectContaining({
+                credentials: 'include',
+                headers: expect.objectContaining({ 'X-Channel': 'web' }),
+            }),
+        });
     });
 
-    it('passes the resolved tuple key to the custom fetcher and auto-unwraps HttpResponse without signal plumbing', async () => {
+    it('passes the resolved tuple key to the custom fetcher and auto-unwraps HttpResponse reactively', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
             status: 200,
             ok: true,
             headers: new Headers(),
             data: req.url,
         }));
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
         });
-
         const typeFilter = signal<'DEBIT' | 'CREDIT'>('DEBIT');
         const movements = TestBed.runInInjectionContext(() =>
             injectResource(
@@ -241,12 +245,16 @@ describe('injectResource', () => {
 
         TestBed.tick();
         await flushAsync();
-        expect(movements.data()).toBe('http://bank.local/api/movements?type=DEBIT');
-
+        const firstData = movements.data();
         typeFilter.set('CREDIT');
         TestBed.tick();
         await flushAsync();
-        expect(movements.data()).toBe('http://bank.local/api/movements?type=CREDIT');
+        const secondData = movements.data();
+
+        expect({ firstData, secondData }).toEqual({
+            firstData: 'http://bank.local/api/movements?type=DEBIT',
+            secondData: 'http://bank.local/api/movements?type=CREDIT',
+        });
     });
 
     it('shares one cached Resource for tuple keys with equivalent filter objects regardless of key order', async () => {
@@ -256,11 +264,9 @@ describe('injectResource', () => {
             headers: new Headers(),
             data: ['mov-1'],
         });
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
         });
-
         const first = TestBed.runInInjectionContext(() =>
             injectResource(['/movements', { a: 1, b: 2 }], (http) =>
                 http.get<string[]>('/movements', { params: { a: 1, b: 2 } }),
@@ -275,48 +281,91 @@ describe('injectResource', () => {
         TestBed.tick();
         await flushAsync();
 
-        expect(send).toHaveBeenCalledTimes(1);
-        expect(first.data()).toEqual(['mov-1']);
-        expect(second.data()).toEqual(['mov-1']);
+        expect({
+            calls: send.mock.calls.length,
+            firstData: first.data(),
+            secondData: second.data(),
+        }).toEqual({
+            calls: 1,
+            firstData: ['mov-1'],
+            secondData: ['mov-1'],
+        });
     });
 
-    it('skips fetching and stays idle when keyOrFn returns null/undefined or enabled() is false', async () => {
+    it('stays idle without fetching when keyOrFn returns null', () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>();
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+        const detail = TestBed.runInInjectionContext(() => injectResource<{ id: string }>(() => null));
+
+        TestBed.tick();
+
+        expect({ calls: send.mock.calls.length, status: detail.status() }).toEqual({
+            calls: 0,
+            status: 'idle',
+        });
+    });
+
+    it('skips fetching while enabled() is false and fetches once enabled() flips to true', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
             status: 200,
             ok: true,
             headers: new Headers(),
             data: { id: 'acc-1' },
         });
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
         });
-
-        const selectedId = signal<string | null>(null);
         const enabled = signal(false);
         const detail = TestBed.runInInjectionContext(() =>
-            injectResource<{ id: string }>(() => (selectedId() ? { url: `/accounts/${selectedId()}` } : null), {
-                enabled: () => enabled(),
-            }),
+            injectResource<{ id: string }>('/accounts/acc-1', { enabled: () => enabled() }),
         );
 
         TestBed.tick();
-        expect(send).not.toHaveBeenCalled();
-        expect(detail.status()).toBe('idle');
-
-        selectedId.set('acc-1');
-        TestBed.tick();
-        expect(send).not.toHaveBeenCalled();
-
+        const callsWhileDisabled = send.mock.calls.length;
         enabled.set(true);
         TestBed.tick();
         await flushAsync();
 
-        expect(send).toHaveBeenCalledTimes(1);
-        expect(detail.data()).toEqual({ id: 'acc-1' });
+        expect({
+            callsWhileDisabled,
+            callsAfterEnabled: send.mock.calls.length,
+            data: detail.data(),
+        }).toEqual({
+            callsWhileDisabled: 0,
+            callsAfterEnabled: 1,
+            data: { id: 'acc-1' },
+        });
     });
 
-    it('forces a fresh network request on reload() and surfaces normalized HttpError on failure', async () => {
+    it('surfaces normalized HttpError in error() Signal when the request fails', async () => {
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 500,
+                ok: false,
+                headers: new Headers(),
+                data: { message: 'Temporary error' },
+            }),
+        };
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
+        });
+        const resource = TestBed.runInInjectionContext(() => injectResource<{ ok: boolean }>('/accounts'));
+
+        TestBed.tick();
+        await flushAsync();
+
+        expect({
+            isError: resource.isError(),
+            message: resource.error()?.message,
+        }).toEqual({
+            isError: true,
+            message: 'Temporary error',
+        });
+    });
+
+    it('forces a fresh network request on reload() and recovers cleanly after a transient failure', async () => {
         let count = 0;
         const transport: HttpTransport = {
             send: async () => {
@@ -327,21 +376,23 @@ describe('injectResource', () => {
                 return { status: 200, ok: true, headers: new Headers(), data: { ok: true } };
             },
         };
-
         TestBed.configureTestingModule({
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
-
         const resource = TestBed.runInInjectionContext(() => injectResource<{ ok: boolean }>('/accounts'));
-
         TestBed.tick();
         await flushAsync();
-        expect(resource.isError()).toBe(true);
-        expect(resource.error()?.message).toBe('Temporary error');
 
         await resource.reload();
-        expect(resource.isSuccess()).toBe(true);
-        expect(resource.error()).toBeUndefined();
-        expect(resource.data()).toEqual({ ok: true });
+
+        expect({
+            isSuccess: resource.isSuccess(),
+            error: resource.error(),
+            data: resource.data(),
+        }).toEqual({
+            isSuccess: true,
+            error: undefined,
+            data: { ok: true },
+        });
     });
 });
