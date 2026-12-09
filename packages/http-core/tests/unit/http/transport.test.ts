@@ -11,6 +11,18 @@ const createRequest = (overrides: Partial<NormalizedRequest> = {}): NormalizedRe
     ...overrides,
 });
 
+function strictBrowserFetch(this: unknown): Promise<Response> {
+    if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    }
+    return Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+        }),
+    );
+}
+
 describe('FetchTransport', () => {
     it('serializes JSON object bodies and sets Content-Type automatically', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
@@ -215,5 +227,13 @@ describe('FetchTransport', () => {
             code: 'NETWORK_ERROR',
             retryable: true,
         });
+    });
+
+    it('invokes fetch without binding FetchTransport as `this` (prevents browser Illegal invocation)', async () => {
+        const transport = new FetchTransport(strictBrowserFetch as typeof fetch);
+        const result = await transport.send(createRequest());
+
+        expect(result.ok).toBe(true);
+        expect(result.data).toEqual({ ok: true });
     });
 });

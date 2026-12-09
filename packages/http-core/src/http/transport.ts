@@ -15,8 +15,8 @@ import type { HttpTransport, NormalizedRequest, RawResponse } from './types';
 export class FetchTransport implements HttpTransport {
     private readonly fetchImpl: typeof fetch;
 
-    constructor(fetchImpl: typeof fetch = globalThis.fetch) {
-        this.fetchImpl = fetchImpl;
+    constructor(fetchImpl?: typeof fetch) {
+        this.fetchImpl = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     }
 
     async send(request: NormalizedRequest): Promise<RawResponse> {
@@ -82,7 +82,8 @@ export class FetchTransport implements HttpTransport {
                 }
             }
 
-            const response = await this.fetchImpl(request.url, {
+            const fetchFn = this.fetchImpl;
+            const response = await fetchFn(request.url, {
                 method: request.method,
                 headers,
                 body: serializedBody,
