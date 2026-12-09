@@ -190,4 +190,34 @@ describe('MovementsApp (Hexagonal Architecture)', () => {
             expect(screen.getByText('Movimiento desde puerto fake')).toBeTruthy();
         });
     });
+
+    it('normalizes malformed movement payloads into PARSE_ERROR with correlationId via options.parse', async () => {
+        const transport: HttpTransport = {
+            send: async (req): Promise<RawResponse> => {
+                const pathname = new URL(req.url).pathname;
+                if (pathname.endsWith('/accounts')) {
+                    return { status: 200, ok: true, headers: new Headers(), data: MOCK_ACCOUNTS };
+                }
+                return {
+                    status: 200,
+                    ok: true,
+                    headers: new Headers(),
+                    data: [{ broken: true }],
+                };
+            },
+        };
+
+        const simulation = new SimulationStore();
+        const client = createMovementsPlatformClient(simulation, {
+            transport,
+            correlationIdFactory: () => 'corr-parse-mov',
+        });
+
+        render(<App client={client} simulation={simulation} />);
+
+        await waitFor(() => {
+            expect(screen.getAllByText(/PARSE_ERROR/i).length).toBeGreaterThanOrEqual(1);
+            expect(screen.getAllByText(/corr-parse-mov/).length).toBeGreaterThanOrEqual(1);
+        });
+    });
 });

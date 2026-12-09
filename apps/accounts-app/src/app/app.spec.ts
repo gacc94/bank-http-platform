@@ -201,4 +201,35 @@ describe('AccountsApp (Hexagonal Architecture)', () => {
 
         expect((fixture.nativeElement as HTMLElement).textContent).toContain('Cuenta Sueldo Soles');
     });
+
+    it('normalizes malformed API payloads into PARSE_ERROR with correlationId via options.parse', async () => {
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 200,
+                ok: true,
+                headers: new Headers(),
+                data: [{ broken: true }],
+            }),
+        };
+
+        await TestBed.configureTestingModule({
+            imports: [AccountsListPage],
+            providers: [
+                provideRouter(routes, withComponentInputBinding()),
+                provideAccountsHttp({
+                    correlationIdFactory: () => 'corr-parse-accounts',
+                    transport,
+                }),
+            ],
+        }).compileComponents();
+
+        const fixture = TestBed.createComponent(AccountsListPage);
+        fixture.detectChanges();
+        await flushAsync();
+        fixture.detectChanges();
+
+        const text = (fixture.nativeElement as HTMLElement).textContent;
+        expect(text).toContain('PARSE_ERROR');
+        expect(text).toContain('corr-parse-accounts');
+    });
 });
