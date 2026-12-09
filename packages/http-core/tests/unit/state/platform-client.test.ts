@@ -216,6 +216,40 @@ describe('PlatformClient resource cache & invalidation', () => {
         });
     });
 
+    it('resets observed resources on clear() without orphaning them from subsequent invalidations', async () => {
+        let calls = 0;
+        const client = createPlatformClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 200,
+                    ok: true,
+                    headers: new Headers(),
+                    data: [`acc-${++calls}`],
+                }),
+            },
+        });
+        const accounts = client.resource<string[]>('/accounts');
+        const unsubscribe = accounts.subscribe(() => {});
+        await accounts.fetch();
+
+        client.clear();
+        const statusAfterClear = accounts.getSnapshot().status;
+        const sameAfterClear = client.resource<string[]>('/accounts') === accounts;
+        await client.invalidate('/accounts');
+        unsubscribe();
+
+        expect({
+            statusAfterClear,
+            sameAfterClear,
+            dataAfterInvalidate: accounts.getSnapshot().data,
+        }).toEqual({
+            statusAfterClear: 'idle',
+            sameAfterClear: true,
+            dataAfterInvalidate: ['acc-2'],
+        });
+    });
+
     it('keeps shorthand URL resources with distinct query strings in separate cache entries and invalidates both by prefix', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
             status: 200,

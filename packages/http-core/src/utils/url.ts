@@ -6,14 +6,15 @@ export interface BuildRequestUrlOptions {
     /**
      * Explicit allowlist of origins (e.g. `['https://auth.bank.internal']`)
      * permitted when a request passes an absolute URL whose origin differs from
-     * `baseUrl`.
+     * `baseUrl` (or `location.origin`).
      */
     readonly allowedOrigins?: readonly string[];
 }
 
 const HTTP_SCHEME_RE = /^https?:\/\//i;
 const ANY_SCHEME_RE = /^[a-z][a-z\d+\-.]*:/i;
-const DOT_TRAVERSAL_RE = /(^|\/)\.\.(\/|$)/;
+const ENCODED_DOT_SEGMENT_RE = /^(?:\.|%2e){2}$/i;
+const SYNTHETIC_RELATIVE_ORIGIN = 'http://relative.invalid';
 
 /**
  * Tagged template helper that safely URI-encodes every interpolated path segment,
@@ -51,16 +52,18 @@ export function normalizeRoutePath(path: string): string {
 }
 
 /**
- * Joins `baseUrl` with `path` without duplicate slashes, enforces origin and
- * traversal safety, and merges `params` cleanly into any existing query string
- * (replacing duplicate keys via `URLSearchParams.set()`).
+ * Joins `baseUrl` with `path`, validates the **resolved WHATWG `URL`** against
+ * origin and traversal invariants (deny-by-default), and merges `params` cleanly
+ * into any existing query string (replacing duplicate keys via `URLSearchParams.set()`).
  *
  * Security invariants:
- * - Rejects protocol-relative URLs (`//evil.com/...`) and non-HTTP(S) schemes.
- * - Rejects unencoded `..` dot-segment path traversal in request paths.
- * - When `baseUrl` or `options.allowedOrigins` is configured, rejects absolute
- *   URLs targeting origins outside `baseUrl`'s origin and `allowedOrigins` so
- *   auth headers/cookies can never leak to untrusted hosts.
+ * - Rejects backslashes (`/\evil.com`, `\\evil.com`), protocol-relative URLs
+ *   (`//evil.com`), and non-HTTP(S) schemes (`javascript:`, `data:`, etc.).
+ * - Rejects both raw (`..`) and percent-encoded (`%2e%2e`, `.%2e`, `%2e.`)
+ *   dot-segment traversal, and verifies the resolved pathname never escapes `baseUrl`.
+ * - Enforces a deny-by-default origin allowlist: absolute URLs are only permitted
+ *   when their resolved origin matches `baseUrl`, the current page origin
+ *   (`location.origin`), or an explicit entry in `options.allowedOrigins`.
  */
 export function buildRequestUrl(
     baseUrl: string | undefined,
@@ -68,8 +71,8 @@ export function buildRequestUrl(
     params?: QueryParams,
     options?: BuildRequestUrlOptions,
 ): string {
-    if (path.startsWith('//')) {
-        throw new TypeError('Protocol-relative request URLs (e.g. "//host/path") are not allowed.');
+    if (path.startsWith('//') || path.includes('\\')) {
+        throw new TypeError(`Unsafe request path "${path}": protocol-relative paths and backslashes are not allowed.`);
     }
 
     const isAbsolute = HTTP_SCHEME_RE.test(path);
@@ -79,44 +82,86 @@ export function buildRequestUrl(
         );
     }
 
-    const pathnamePart = extractPathnameForTraversalCheck(path, isAbsolute);
-    if (DOT_TRAVERSAL_RE.test(pathnamePart)) {
+    const rawPathname = extractRawPathname(path, isAbsolute);
+    if (hasDotTraversalSegment(rawPathname)) {
         throw new TypeError(`Path traversal segment ("..") is not allowed in request path "${path}".`);
     }
 
+    const hasAbsoluteBase = Boolean(baseUrl && HTTP_SCHEME_RE.test(baseUrl));
+    const pageOrigin = getBrowserPageOrigin();
+    const referenceOrigin = hasAbsoluteBase
+        ? parseOriginOrThrow(baseUrl!, 'baseUrl')
+        : (pageOrigin ?? SYNTHETIC_RELATIVE_ORIGIN);
+
+    const permittedOrigins = buildPermittedOrigins(
+        hasAbsoluteBase ? referenceOrigin : pageOrigin,
+        options?.allowedOrigins,
+    );
+
+    const basePrefix = hasAbsoluteBase
+        ? new URL(baseUrl!).pathname.replace(/\/+$/, '')
+        : baseUrl
+          ? `/${baseUrl.replace(/^\/+|\/+$/g, '')}`.replace(/^\/$/, '')
+          : '';
+
+    let resolved: URL;
     if (isAbsolute) {
-        validateAbsoluteOrigin(path, baseUrl, options?.allowedOrigins);
-    }
-
-    let url: string;
-    if (isAbsolute || !baseUrl) {
-        url = path;
+        try {
+            resolved = new URL(path);
+        } catch {
+            throw new TypeError(`Invalid absolute request URL "${path}".`);
+        }
+        if (!permittedOrigins.has(resolved.origin)) {
+            throw new TypeError(
+                `Absolute URL origin "${resolved.origin}" is not allowed. Add it to config.allowedOrigins if intentional.`,
+            );
+        }
     } else {
-        const cleanBase = baseUrl.replace(/\/+$/, '');
         const cleanPath = path.replace(/^\/+/, '');
-        url = cleanPath ? `${cleanBase}/${cleanPath}` : cleanBase;
-    }
+        const joinedRelative = basePrefix
+            ? cleanPath
+                ? `${basePrefix}/${cleanPath}`
+                : basePrefix
+            : path.startsWith('/')
+              ? path
+              : `/${path}`;
 
-    if (!params) {
-        return url;
-    }
+        try {
+            resolved = new URL(joinedRelative, `${referenceOrigin}/`);
+        } catch {
+            throw new TypeError(`Invalid request path "${path}".`);
+        }
 
-    const queryIndex = url.indexOf('?');
-    const basePart = queryIndex >= 0 ? url.slice(0, queryIndex) : url;
-    const existingQuery = queryIndex >= 0 ? url.slice(queryIndex + 1) : '';
-    const searchParams = new URLSearchParams(existingQuery);
+        if (resolved.origin !== referenceOrigin) {
+            throw new TypeError(`Resolved request origin "${resolved.origin}" escaped expected base origin.`);
+        }
 
-    for (const [key, value] of Object.entries(params)) {
-        if (value !== undefined && value !== null) {
-            searchParams.set(key, String(value));
+        if (basePrefix && resolved.pathname !== basePrefix && !resolved.pathname.startsWith(`${basePrefix}/`)) {
+            throw new TypeError(`Resolved request path "${resolved.pathname}" escaped base path "${basePrefix}".`);
         }
     }
 
-    const queryString = searchParams.toString();
-    return queryString ? `${basePart}?${queryString}` : basePart;
+    if (params) {
+        for (const [key, value] of Object.entries(params)) {
+            if (value !== undefined && value !== null) {
+                resolved.searchParams.set(key, String(value));
+            }
+        }
+    }
+
+    if (isAbsolute || hasAbsoluteBase) {
+        return resolved.toString();
+    }
+
+    const relativeResult = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+    // Preserve caller's leading-slash style when neither `baseUrl` nor `path` had one.
+    if (!basePrefix && !path.startsWith('/') && relativeResult.startsWith('/')) {
+        return relativeResult.slice(1);
+    }
+    return relativeResult;
 }
 
-function extractPathnameForTraversalCheck(path: string, isAbsolute: boolean): string {
+function extractRawPathname(path: string, isAbsolute: boolean): string {
     const withoutFragment = path.split('#')[0] ?? '';
     const withoutQuery = withoutFragment.split('?')[0] ?? '';
     if (!isAbsolute) {
@@ -127,43 +172,54 @@ function extractPathnameForTraversalCheck(path: string, isAbsolute: boolean): st
     return firstSlashAfterHost >= 0 ? withoutQuery.slice(firstSlashAfterHost) : '/';
 }
 
-function validateAbsoluteOrigin(
-    absolutePath: string,
-    baseUrl: string | undefined,
-    allowedOrigins: readonly string[] | undefined,
-): void {
-    let targetOrigin: string;
-    try {
-        targetOrigin = new URL(absolutePath).origin;
-    } catch {
-        throw new TypeError(`Invalid absolute request URL "${absolutePath}".`);
-    }
-
-    if (baseUrl === undefined && allowedOrigins === undefined) {
-        return;
-    }
-
-    const permitted = new Set<string>();
-    if (baseUrl && HTTP_SCHEME_RE.test(baseUrl)) {
-        try {
-            permitted.add(new URL(baseUrl).origin);
-        } catch {
-            // Invalid baseUrl cannot authorize any foreign origin.
+function hasDotTraversalSegment(pathname: string): boolean {
+    for (const segment of pathname.split('/')) {
+        if (ENCODED_DOT_SEGMENT_RE.test(segment)) {
+            return true;
         }
+        try {
+            if (decodeURIComponent(segment) === '..') {
+                return true;
+            }
+        } catch {
+            // Malformed percent-encoding stays safe unless it matches raw dot traversal above.
+        }
+    }
+    return false;
+}
+
+function getBrowserPageOrigin(): string | undefined {
+    const location = (globalThis as { location?: { origin?: unknown } }).location;
+    if (typeof location?.origin === 'string' && HTTP_SCHEME_RE.test(location.origin)) {
+        return location.origin;
+    }
+    return undefined;
+}
+
+function parseOriginOrThrow(value: string, label: string): string {
+    try {
+        return new URL(value).origin;
+    } catch {
+        throw new TypeError(`Invalid ${label} "${value}".`);
+    }
+}
+
+function buildPermittedOrigins(
+    defaultOrigin: string | undefined,
+    allowedOrigins: readonly string[] | undefined,
+): Set<string> {
+    const permitted = new Set<string>();
+    if (defaultOrigin) {
+        permitted.add(defaultOrigin);
     }
     if (allowedOrigins) {
         for (const entry of allowedOrigins) {
             try {
                 permitted.add(new URL(entry).origin);
             } catch {
-                // Ignore malformed origin entries in allowlist.
+                // Ignore malformed entries in allowlist.
             }
         }
     }
-
-    if (!permitted.has(targetOrigin)) {
-        throw new TypeError(
-            `Absolute URL origin "${targetOrigin}" is not allowed. Add it to config.allowedOrigins if intentional.`,
-        );
-    }
+    return permitted;
 }

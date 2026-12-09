@@ -10,11 +10,10 @@ import type { ApiClient, HttpClientConfig, HttpMethod, HttpResponse, NormalizedR
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 /**
- * Generates a cryptographically random UUIDv4 using Web Crypto (`randomUUID` or
- * `getRandomValues`). Used for `Idempotency-Key` so it can never be weakened or
- * collided by a custom `correlationIdFactory`.
+ * Generates a cryptographically strong UUIDv4 using Web Crypto (`randomUUID` or
+ * `getRandomValues`). Returns `undefined` when no CSPRNG is available in the runtime.
  */
-function generateCryptoUuid(): string {
+function tryGenerateCryptoUuid(): string | undefined {
     if (typeof globalThis.crypto?.randomUUID === 'function') {
         return globalThis.crypto.randomUUID();
     }
@@ -26,7 +25,29 @@ function generateCryptoUuid(): string {
         const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
         return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     }
-    return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    return undefined;
+}
+
+function defaultCorrelationId(): string {
+    return tryGenerateCryptoUuid() ?? `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Generates a cryptographically strong `Idempotency-Key` for retryable non-idempotent
+ * banking operations. Never falls back to weak `Math.random()` so predictable keys
+ * can never cause silent transaction deduplication collisions.
+ */
+function generateStrictIdempotencyKey(): string {
+    const uuid = tryGenerateCryptoUuid();
+    if (!uuid) {
+        throw new HttpError({
+            code: 'UNKNOWN_ERROR',
+            message:
+                'Web Crypto API (crypto.randomUUID / crypto.getRandomValues) is required to generate an Idempotency-Key automatically. Provide an explicit Idempotency-Key header instead.',
+            retryable: false,
+        });
+    }
+    return uuid;
 }
 
 /**
@@ -38,7 +59,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
     const transport = config.transport ?? new FetchTransport();
     const loading = new LoadingManager();
     const interceptors = new InterceptorManager(config.interceptors);
-    const createCorrelationId = config.correlationIdFactory ?? generateCryptoUuid;
+    const createCorrelationId = config.correlationIdFactory ?? defaultCorrelationId;
 
     async function request<TData, TBody = unknown>(
         method: HttpMethod,
@@ -84,7 +105,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 effectiveRetry.retryOnNonIdempotent === true &&
                 !hasHeaderCaseInsensitive(mergedHeaders, 'idempotency-key')
             ) {
-                mergedHeaders['Idempotency-Key'] = generateCryptoUuid();
+                mergedHeaders['Idempotency-Key'] = generateStrictIdempotencyKey();
             }
 
             let effectiveSignal = options.signal;
@@ -206,9 +227,16 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             }
             // Intentional cancellation (component unmount, route change, or explicit abort)
             // is normal control flow and must not trigger global error alerts/logging.
-            if (mapped.code !== 'ABORTED_ERROR') {
+            // Invoked without awaiting async observers so a slow/offline remote logger
+            // never blocks error propagation or leaves global loading stuck active.
+            if (mapped.code !== 'ABORTED_ERROR' && config.onError) {
                 try {
-                    await config.onError?.(mapped);
+                    const result = config.onError(mapped);
+                    if (result && typeof (result as PromiseLike<void>).then === 'function') {
+                        void Promise.resolve(result).catch(() => {
+                            // Isolate async telemetry rejections without unhandled rejections.
+                        });
+                    }
                 } catch {
                     // A faulty error observer (logger/toast) must never mask the original HttpError.
                 }

@@ -110,15 +110,33 @@ describe('buildRequestUrl', () => {
 
         const act = () => buildRequestUrl(undefined, protocolRelative);
 
-        expect(act).toThrow('Protocol-relative');
+        expect(act).toThrow('not allowed');
     });
 
-    it('rejects unencoded dot-segment path traversal in request paths', () => {
-        const traversalPath = '/accounts/../admin';
+    it.each(['/\\evil.example/steal', '\\\\evil.example/steal', '/accounts\\..\\admin'])(
+        'rejects backslash URL bypass %s even when baseUrl is omitted',
+        (maliciousPath) => {
+            const act = () => buildRequestUrl(undefined, maliciousPath);
 
-        const act = () => buildRequestUrl('http://localhost:3001/api', traversalPath);
+            expect(act).toThrow('not allowed');
+        },
+    );
 
-        expect(act).toThrow('Path traversal');
+    it.each(['/accounts/../admin', '/accounts/%2e%2e/admin', '/accounts/.%2e/admin', '/accounts/%2e./admin'])(
+        'rejects raw and percent-encoded dot-segment traversal in %s',
+        (traversalPath) => {
+            const act = () => buildRequestUrl('http://localhost:3001/api', traversalPath);
+
+            expect(act).toThrow('Path traversal');
+        },
+    );
+
+    it('rejects absolute URLs by default when neither baseUrl nor allowedOrigins is configured', () => {
+        const externalUrl = 'https://evil.example/steal';
+
+        const act = () => buildRequestUrl(undefined, externalUrl);
+
+        expect(act).toThrow('is not allowed');
     });
 
     it('rejects non-HTTP(S) URL schemes such as javascript:', () => {

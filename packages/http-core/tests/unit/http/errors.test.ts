@@ -146,6 +146,36 @@ describe('extractErrorMessage', () => {
         });
     });
 
+    it('truncates excessively long JSON error fields to 200 characters while keeping full payload in details', () => {
+        const stackTrace = 'StackFrame '.repeat(40);
+        const raw = {
+            status: 500,
+            ok: false,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            data: { error: stackTrace },
+        };
+
+        const error = createHttpStatusError(raw, 'corr-500');
+
+        expect({
+            messageLength: error.message.length,
+            endsWithEllipsis: error.message.endsWith('…'),
+            details: error.details,
+        }).toEqual({
+            messageLength: 201,
+            endsWithEllipsis: true,
+            details: { error: stackTrace },
+        });
+    });
+
+    it('rejects HTML markup inside JSON error fields and falls back to safe status message', () => {
+        const payload = { message: '<div><b>Internal Server Error</b></div>' };
+
+        const message = extractErrorMessage(payload, 500);
+
+        expect(message).toBe('HTTP request failed with status 500');
+    });
+
     it.each([
         [null, 500, 'HTTP request failed with status 500'],
         [{ message: '   ' }, 404, 'HTTP request failed with status 404'],

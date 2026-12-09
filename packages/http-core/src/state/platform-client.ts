@@ -157,6 +157,10 @@ export interface PlatformResourceOptions<TData = unknown> {
      * `.parse` function) applied per observer over the shared raw response payload.
      * Failures are normalized to `HttpError` with `code: 'PARSE_ERROR'` preserving
      * response `status` and `correlationId`.
+     *
+     * Tip: when calling `PlatformClient.resource()` directly, pass a stable
+     * module-level function reference so the memoized view is reused across calls
+     * (framework adapters like `@bank/http-react` stabilize inline functions automatically).
      */
     readonly parse?: (value: unknown) => TData;
 }
@@ -467,16 +471,21 @@ export class PlatformClient {
     }
 
     /**
-     * Cancels all in-flight requests, clears pending GC timers, and purges every
-     * cached resource. Essential in banking applications on user logout or session
-     * switch so previous account or movement data is never retained in memory.
+     * Cancels all in-flight requests, clears pending GC timers, and resets every
+     * cached resource back to `idle` (`data: undefined`).
+     *
+     * Entries with no live observers are evicted from the cache map immediately;
+     * entries that still have mounted observers stay registered in `idle` state
+     * so subsequent `invalidate()` or `fetch()` calls never detach from mounted UI.
      */
     clear(): void {
-        for (const entry of this.resources.values()) {
+        for (const [hash, entry] of this.resources.entries()) {
             this.clearGcTimer(entry);
             entry.resource.reset();
+            if (!entry.resource.hasObservers) {
+                this.resources.delete(hash);
+            }
         }
-        this.resources.clear();
     }
 
     private createLifecycleHooks(hash: string) {

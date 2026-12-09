@@ -777,4 +777,47 @@ describe('createApiClient', () => {
             attempts: 1,
         });
     });
+
+    it('does not block error propagation or loading cleanup when an async onError observer hangs', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 503,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { message: 'Service unavailable' },
+                }),
+            },
+            onError: () => new Promise<void>(() => {}),
+        });
+
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({
+            error,
+            isLoadingAfterFailure: client.loading.getSnapshot().isLoading,
+        }).toEqual({
+            error: expect.objectContaining({ code: 'HTTP_SERVER_ERROR', status: 503 }),
+            isLoadingAfterFailure: false,
+        });
+    });
+
+    it('fails explicitly instead of falling back to Math.random when Web Crypto is unavailable for automatic Idempotency-Key', async () => {
+        const cryptoSpy = vi.spyOn(globalThis, 'crypto', 'get').mockReturnValue(undefined as unknown as Crypto);
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            retry: { maxAttempts: 1, baseDelayMs: 0, retryOnNonIdempotent: true },
+            transport: okTransport(),
+        });
+
+        const error = await client.post('/transfers', { amount: 500 }).catch((err: unknown) => err);
+        cryptoSpy.mockRestore();
+
+        expect(error).toMatchObject({
+            code: 'UNKNOWN_ERROR',
+            retryable: false,
+            message: expect.stringContaining('Web Crypto API'),
+        });
+    });
 });

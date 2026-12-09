@@ -104,25 +104,35 @@ export function parseRetryAfterMs(headerValue: string | null): number | undefine
     return undefined;
 }
 
+function sanitizeErrorMessageText(value: string): string | undefined {
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || MARKUP_PREFIX_RE.test(trimmed)) {
+        return undefined;
+    }
+    return trimmed.length > MAX_PLAIN_ERROR_MESSAGE_LENGTH
+        ? `${trimmed.slice(0, MAX_PLAIN_ERROR_MESSAGE_LENGTH)}…`
+        : trimmed;
+}
+
 /**
  * Extracts a safe, human-readable error message from common REST error envelopes
  * (including RFC 7807 Problem Details `detail`/`title` and `{ message }`).
  *
- * Security hardening: raw string bodies are only surfaced in `error.message` when
- * `contentType` is `text/plain` (or omitted for direct helper calls without HTML
- * markup) and are truncated to 200 characters so raw HTML error pages or backend
- * stack traces never leak into UI messages (they remain available in `details`).
+ * Security hardening: both `text/plain` bodies and JSON error fields (`message`,
+ * `detail`, `error`, `title`) reject HTML/XML markup and are truncated to 200
+ * characters so raw error pages or backend stack traces never leak into UI
+ * messages (the full raw payload remains available in `error.details`).
  */
 export function extractErrorMessage(payload: unknown, status: number, contentType?: string | null): string {
     if (typeof payload === 'string') {
         const isPlainTextAllowed =
             contentType === undefined || contentType === null || contentType.toLowerCase().includes('text/plain');
-        const trimmed = payload.trim();
 
-        if (isPlainTextAllowed && trimmed.length > 0 && !MARKUP_PREFIX_RE.test(trimmed)) {
-            return trimmed.length > MAX_PLAIN_ERROR_MESSAGE_LENGTH
-                ? `${trimmed.slice(0, MAX_PLAIN_ERROR_MESSAGE_LENGTH)}…`
-                : trimmed;
+        if (isPlainTextAllowed) {
+            const sanitized = sanitizeErrorMessageText(payload);
+            if (sanitized) {
+                return sanitized;
+            }
         }
 
         return `HTTP request failed with status ${status}`;
@@ -132,8 +142,11 @@ export function extractErrorMessage(payload: unknown, status: number, contentTyp
         const record = payload as Record<string, unknown>;
         for (const field of ['message', 'detail', 'error', 'title']) {
             const value = record[field];
-            if (typeof value === 'string' && value.trim().length > 0) {
-                return value.trim();
+            if (typeof value === 'string') {
+                const sanitized = sanitizeErrorMessageText(value);
+                if (sanitized) {
+                    return sanitized;
+                }
             }
         }
     }
