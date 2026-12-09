@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Service } from '@angular/core';
 import { injectApiClient } from '@bank/http-angular';
 
 import type { Account, AccountFilter } from '../../../domain/models/account.model';
@@ -10,7 +10,7 @@ import { mapAccountDto } from '../mappers/account.mapper';
  * Driven HTTP adapter implementing the `AccountsRepository` domain port using
  * `@bank/http-angular`'s base `injectApiClient()` (no implicit cache layer).
  */
-@Injectable()
+@Service({ autoProvided: false })
 export class HttpAccountsRepository extends AccountsRepository {
     private readonly http = injectApiClient();
 

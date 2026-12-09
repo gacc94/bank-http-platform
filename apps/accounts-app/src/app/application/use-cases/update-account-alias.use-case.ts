@@ -1,9 +1,9 @@
-import { Injectable, inject } from '@angular/core';
+import { Service, inject } from '@angular/core';
 
 import type { Account } from '../../domain/models/account.model';
 import { AccountsRepository } from '../../domain/ports/accounts.repository';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class UpdateAccountAliasUseCase {
     private readonly repository = inject(AccountsRepository);
 

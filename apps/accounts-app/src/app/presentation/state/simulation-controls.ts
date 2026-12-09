@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { Service, signal } from '@angular/core';
 
 export type SimulationMode = 'normal' | 'slow' | 'fail-503' | 'fail-401';
 
@@ -13,7 +13,7 @@ export interface ObservedHttpError {
  * Shared reactive UI controls read by the HTTP infrastructure interceptor and
  * global error handler to demonstrate live latency, retries, and error telemetry.
  */
-@Injectable({ providedIn: 'root' })
+@Service()
 export class SimulationControls {
     readonly mode = signal<SimulationMode>('normal');
     readonly lastObservedError = signal<ObservedHttpError | null>(null);
