@@ -84,7 +84,7 @@ jobs:
                   if [ "$DRY_RUN" = "true" ]; then
                     pnpm nx release $ARGS --dry-run
                   else
-                    pnpm nx release $ARGS --yes
+                    pnpm nx release $ARGS
                   fi
 
             - name: Rebuild, re-validate exports, and pack release tarballs (.tgz)
@@ -116,9 +116,6 @@ jobs:
               run: |
                   if [ -n "$NPM_TOKEN" ]; then
                     echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> ~/.npmrc
-                  else
-                    # Ensure npm >= 11.5.1 for OIDC Trusted Publishing without stored tokens.
-                    npm install -g npm@latest
                   fi
                   pnpm -r --filter "./packages/*" publish --access public --tag "$DIST_TAG" --provenance --no-git-checks
 
