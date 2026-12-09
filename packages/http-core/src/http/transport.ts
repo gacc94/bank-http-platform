@@ -2,6 +2,18 @@ import { hasHeaderCaseInsensitive } from '../utils/headers';
 import { HttpError, isHttpError } from './errors';
 import type { HttpTransport, NormalizedRequest, RawResponse } from './types';
 
+function isRawBody(body: unknown): body is BodyInit {
+    return (
+        typeof body === 'string' ||
+        body instanceof FormData ||
+        body instanceof Blob ||
+        body instanceof URLSearchParams ||
+        body instanceof ArrayBuffer ||
+        ArrayBuffer.isView(body) ||
+        (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream)
+    );
+}
+
 /**
  * Default `HttpTransport` implementation backed by the standard Web `fetch` API
  * and `AbortController` (zero runtime dependencies, works across browsers,
@@ -51,7 +63,7 @@ export class FetchTransport implements HttpTransport {
 
             let serializedBody: BodyInit | undefined;
             if (hasBody) {
-                if (typeof request.body === 'string' || request.body instanceof FormData) {
+                if (isRawBody(request.body)) {
                     serializedBody = request.body;
                 } else {
                     if (!hasHeaderCaseInsensitive(headers, 'content-type')) {
@@ -91,7 +103,10 @@ export class FetchTransport implements HttpTransport {
                 ...(request.credentials ? { credentials: request.credentials } : {}),
             });
 
-            const data = await parseResponseBody(response, request.correlationId);
+            // Non-OK responses (e.g. a gateway 502/503 returning HTML with a misleading
+            // `application/json` header) are parsed leniently so HTTP status classification
+            // and retry policies take precedence over `PARSE_ERROR`.
+            const data = await parseResponseBody(response, request.correlationId, { lenient: !response.ok });
 
             return {
                 status: response.status,
@@ -138,7 +153,11 @@ export class FetchTransport implements HttpTransport {
     }
 }
 
-async function parseResponseBody(response: Response, correlationId: string): Promise<unknown> {
+async function parseResponseBody(
+    response: Response,
+    correlationId: string,
+    options: { lenient: boolean },
+): Promise<unknown> {
     if (response.status === 204 || response.status === 205) {
         return null;
     }
@@ -155,6 +174,9 @@ async function parseResponseBody(response: Response, correlationId: string): Pro
         try {
             return JSON.parse(text) as unknown;
         } catch (cause) {
+            if (options.lenient) {
+                return text;
+            }
             throw new HttpError({
                 code: 'PARSE_ERROR',
                 status: response.status,

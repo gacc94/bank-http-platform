@@ -68,16 +68,31 @@ describe('FetchTransport', () => {
         expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({ 'content-type': 'application/merge-patch+json' });
     });
 
-    it('passes FormData bodies directly without JSON serialization', async () => {
-        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
-        const transport = new FetchTransport(fetchMock);
-        const formData = new FormData();
-        formData.append('receipt', 'file-content');
+    it.each<[string, () => BodyInit]>([
+        ['FormData', () => new FormData()],
+        ['Blob', () => new Blob(['binary-receipt'], { type: 'application/pdf' })],
+        ['URLSearchParams', () => new URLSearchParams({ accountId: 'acc-1', type: 'DEBIT' })],
+        ['ArrayBuffer', () => new ArrayBuffer(8)],
+        ['Uint8Array (ArrayBufferView)', () => new Uint8Array([1, 2, 3])],
+        ['ReadableStream', () => new ReadableStream()],
+    ])(
+        'passes raw %s body directly without JSON serialization or overriding Content-Type',
+        async (_label, makeBody) => {
+            const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+            const transport = new FetchTransport(fetchMock);
+            const body = makeBody();
 
-        await transport.send(createRequest({ method: 'POST', body: formData }));
+            await transport.send(createRequest({ method: 'POST', body }));
 
-        expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(formData);
-    });
+            expect({
+                sentBody: fetchMock.mock.calls[0]?.[1]?.body,
+                headers: fetchMock.mock.calls[0]?.[1]?.headers,
+            }).toEqual({
+                sentBody: body,
+                headers: { Accept: 'application/json' },
+            });
+        },
+    );
 
     it('returns null data for 204 No Content and empty response bodies', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
@@ -117,7 +132,7 @@ describe('FetchTransport', () => {
         });
     });
 
-    it('throws PARSE_ERROR when a JSON response body is malformed', async () => {
+    it('throws PARSE_ERROR when an OK JSON response body is malformed', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
             new Response('{invalid', {
                 status: 200,
@@ -132,6 +147,24 @@ describe('FetchTransport', () => {
             code: 'PARSE_ERROR',
             status: 200,
             retryable: false,
+        });
+    });
+
+    it('preserves raw text instead of throwing PARSE_ERROR when a non-OK response has invalid JSON body', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+            new Response('<html>502 Bad Gateway</html>', {
+                status: 502,
+                headers: { 'content-type': 'application/json' },
+            }),
+        );
+        const transport = new FetchTransport(fetchMock);
+
+        const raw = await transport.send(createRequest());
+
+        expect({ ok: raw.ok, status: raw.status, data: raw.data }).toEqual({
+            ok: false,
+            status: 502,
+            data: '<html>502 Bad Gateway</html>',
         });
     });
 
