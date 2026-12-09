@@ -14,6 +14,11 @@ export interface Account {
     readonly updatedAt: string;
 }
 
+export interface AccountFilter {
+    readonly status?: AccountStatus;
+    readonly currency?: Currency;
+}
+
 export function formatMoney(amount: number, currency: Currency): string {
     const symbol = currency === 'PEN' ? 'S/' : 'US$';
     return `${symbol} ${amount.toLocaleString('es-PE', {

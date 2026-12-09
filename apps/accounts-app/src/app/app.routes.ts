@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 
-import { AccountDetailPage } from './pages/account-detail/account-detail';
-import { AccountsListPage } from './pages/accounts-list/accounts-list';
+import { AccountDetailPage } from './presentation/pages/account-detail/account-detail';
+import { AccountsListPage } from './presentation/pages/accounts-list/accounts-list';
 
 export const routes: Routes = [
     { path: '', pathMatch: 'full', redirectTo: 'accounts' },

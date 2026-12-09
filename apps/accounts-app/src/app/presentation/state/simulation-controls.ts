@@ -2,19 +2,22 @@ import { Injectable, signal } from '@angular/core';
 
 export type SimulationMode = 'normal' | 'slow' | 'fail-503' | 'fail-401';
 
+export interface ObservedHttpError {
+    readonly code: string;
+    readonly status?: number;
+    readonly message: string;
+    readonly correlationId?: string;
+}
+
 /**
- * Shared reactive controls read by the `@bank/http-angular` DI interceptor to
- * append `?delay=` / `?fail=` query parameters against `@bank/mock-api`.
+ * Shared reactive UI controls read by the HTTP infrastructure interceptor and
+ * global error handler to demonstrate live latency, retries, and error telemetry.
  */
 @Injectable({ providedIn: 'root' })
 export class SimulationControls {
     readonly mode = signal<SimulationMode>('normal');
-    readonly lastObservedError = signal<{
-        code: string;
-        status?: number;
-        message: string;
-        correlationId?: string;
-    } | null>(null);
+    readonly lastObservedError = signal<ObservedHttpError | null>(null);
+    readonly refreshTick = signal(0);
 
     setMode(next: SimulationMode): void {
         this.mode.set(next);
@@ -23,6 +26,10 @@ export class SimulationControls {
 
     clearError(): void {
         this.lastObservedError.set(null);
+    }
+
+    notifyRefresh(): void {
+        this.refreshTick.update((count) => count + 1);
     }
 
     buildQueryParams(): { delay?: number; fail?: number } {

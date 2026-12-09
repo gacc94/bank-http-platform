@@ -1,8 +1,21 @@
-import { ChangeDetectionStrategy, Component, input, linkedSignal, signal } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    effect,
+    inject,
+    input,
+    linkedSignal,
+    signal,
+    untracked,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { injectMutation, injectResource } from '@bank/http-angular';
+import { isHttpError, type HttpError } from '@bank/http-angular';
 
-import { formatMoney, type Account } from '../../models/account';
+import { GetAccountDetailUseCase } from '../../../application/use-cases/get-account-detail.use-case';
+import { UpdateAccountAliasUseCase } from '../../../application/use-cases/update-account-alias.use-case';
+import { formatMoney, type Account } from '../../../domain/models/account.model';
+import { SimulationControls } from '../../state/simulation-controls';
 
 @Component({
     selector: 'app-account-detail',
@@ -11,14 +24,14 @@ import { formatMoney, type Account } from '../../models/account';
     template: `
         <div class="back-row">
             <a routerLink="/accounts" class="btn">&larr; Volver a cuentas</a>
-            <button type="button" class="btn" [disabled]="account.isFetching()" (click)="account.reload()">
-                {{ account.isFetching() ? 'Actualizando...' : 'Refrescar detalle' }}
+            <button type="button" class="btn" [disabled]="isFetching()" (click)="reload()">
+                {{ isFetching() ? 'Actualizando...' : 'Refrescar detalle' }}
             </button>
         </div>
 
-        @if (account.isLoading()) {
+        @if (isLoading()) {
             <div class="card loading-box" aria-busy="true">Cargando detalle de la cuenta...</div>
-        } @else if (account.error(); as err) {
+        } @else if (error(); as err) {
             <div class="error-banner" role="alert">
                 <div>
                     <strong>{{ err.code }}</strong> ({{ err.status ?? 'RED' }}) — {{ err.message }}
@@ -26,9 +39,9 @@ import { formatMoney, type Account } from '../../models/account';
                         <div class="meta-ref">Correlation ID: {{ err.correlationId }}</div>
                     }
                 </div>
-                <button type="button" class="btn btn-primary" (click)="account.reload()">Reintentar</button>
+                <button type="button" class="btn btn-primary" (click)="reload()">Reintentar</button>
             </div>
-        } @else if (account.data(); as data) {
+        } @else if (account(); as data) {
             <article class="card detail-card">
                 <header class="detail-header">
                     <div>
@@ -64,7 +77,7 @@ import { formatMoney, type Account } from '../../models/account';
                 </dl>
 
                 <section class="alias-form">
-                    <h2>Actualizar alias (PUT + invalidación automática)</h2>
+                    <h2>Actualizar alias (PUT vía caso de uso)</h2>
                     <div class="alias-row">
                         <input
                             type="text"
@@ -76,14 +89,14 @@ import { formatMoney, type Account } from '../../models/account';
                         <button
                             type="button"
                             class="btn btn-primary"
-                            [disabled]="updateAlias.isPending()"
+                            [disabled]="isSavingAlias()"
                             (click)="saveAlias()"
                         >
-                            {{ updateAlias.isPending() ? 'Guardando...' : 'Guardar alias' }}
+                            {{ isSavingAlias() ? 'Guardando...' : 'Guardar alias' }}
                         </button>
                     </div>
 
-                    @if (updateAlias.error(); as err) {
+                    @if (aliasError(); as err) {
                         <p class="inline-error" role="alert">
                             {{ err.message }}
                             @if (err.correlationId) {
@@ -186,32 +199,87 @@ import { formatMoney, type Account } from '../../models/account';
     `,
 })
 export class AccountDetailPage {
+    private readonly getAccountDetail = inject(GetAccountDetailUseCase);
+    private readonly updateAccountAlias = inject(UpdateAccountAliasUseCase);
+    private readonly simulation = inject(SimulationControls);
+
     protected readonly formatMoney = formatMoney;
     readonly id = input.required<string>();
+    private readonly reloadTrigger = signal(0);
 
-    protected readonly account = injectResource<Account>(() => `/accounts/${this.id()}`);
-    protected readonly aliasDraft = linkedSignal(() => this.account.data()?.alias ?? '');
+    protected readonly account = signal<Account | null>(null);
+    protected readonly error = signal<HttpError | null>(null);
+    protected readonly isFetching = signal(false);
+    protected readonly isLoading = computed(() => this.isFetching() && this.account() === null);
+
+    protected readonly aliasDraft = linkedSignal(() => this.account()?.alias ?? '');
+    protected readonly isSavingAlias = signal(false);
+    protected readonly aliasError = signal<HttpError | null>(null);
     protected readonly savedMessage = signal<string | null>(null);
 
-    protected readonly updateAlias = injectMutation<string, Account>(() => ({
-        request: (alias) => ({
-            url: `/accounts/${this.id()}`,
-            method: 'PUT',
-            body: { alias },
-        }),
-        invalidates: ['/accounts'],
-        onSuccess: (updated) => {
-            this.savedMessage.set(`Alias actualizado a "${updated.alias}".`);
-        },
-    }));
+    constructor() {
+        effect((onCleanup) => {
+            const accountId = this.id();
+            this.reloadTrigger();
+            this.simulation.refreshTick();
+
+            const controller = new AbortController();
+            onCleanup(() => controller.abort());
+
+            untracked(() => {
+                void this.loadAccount(accountId, controller.signal);
+            });
+        });
+    }
+
+    protected reload(): void {
+        this.reloadTrigger.update((count) => count + 1);
+    }
 
     protected onAliasInput(event: Event): void {
         this.savedMessage.set(null);
+        this.aliasError.set(null);
         this.aliasDraft.set((event.target as HTMLInputElement).value);
     }
 
-    protected saveAlias(): void {
+    protected async saveAlias(): Promise<void> {
         this.savedMessage.set(null);
-        this.updateAlias.mutate(this.aliasDraft());
+        this.aliasError.set(null);
+        this.isSavingAlias.set(true);
+
+        try {
+            const updated = await this.updateAccountAlias.execute(this.id(), this.aliasDraft());
+            this.account.set(updated);
+            this.savedMessage.set(`Alias actualizado a "${updated.alias}".`);
+        } catch (err) {
+            if (isHttpError(err)) {
+                this.aliasError.set(err);
+            }
+        } finally {
+            this.isSavingAlias.set(false);
+        }
+    }
+
+    private async loadAccount(accountId: string, abortSignal: AbortSignal): Promise<void> {
+        this.isFetching.set(true);
+        this.error.set(null);
+
+        try {
+            const detail = await this.getAccountDetail.execute(accountId, abortSignal);
+            if (!abortSignal.aborted) {
+                this.account.set(detail);
+            }
+        } catch (err) {
+            if (abortSignal.aborted || (isHttpError(err) && err.code === 'ABORTED_ERROR')) {
+                return;
+            }
+            if (isHttpError(err)) {
+                this.error.set(err);
+            }
+        } finally {
+            if (!abortSignal.aborted) {
+                this.isFetching.set(false);
+            }
+        }
     }
 }

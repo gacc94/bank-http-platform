@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { injectResource } from '@bank/http-angular';
+import { isHttpError, type HttpError } from '@bank/http-angular';
 
-import { formatMoney, type Account, type AccountStatus, type Currency } from '../../models/account';
+import { ListAccountsUseCase } from '../../../application/use-cases/list-accounts.use-case';
+import { formatMoney, type Account, type AccountStatus, type Currency } from '../../../domain/models/account.model';
+import { SimulationControls } from '../../state/simulation-controls';
 
 @Component({
     selector: 'app-accounts-list',
@@ -13,8 +15,8 @@ import { formatMoney, type Account, type AccountStatus, type Currency } from '..
             <div>
                 <h1>Cuentas Bancarias</h1>
                 <p class="subtitle">
-                    Listado reactivo con filtros por query params, deduplicación y manejo de errores vía
-                    <code>&#64;bank/http-angular</code>.
+                    Arquitectura hexagonal con <code>injectApiClient()</code> en repositorio HTTP, casos de uso y
+                    Signals vía <code>&#64;bank/http-angular</code>.
                 </p>
             </div>
             <div class="filters">
@@ -34,19 +36,19 @@ import { formatMoney, type Account, type AccountStatus, type Currency } from '..
                         <option value="USD">Dólares (USD)</option>
                     </select>
                 </label>
-                <button type="button" class="btn" [disabled]="accounts.isFetching()" (click)="accounts.reload()">
-                    {{ accounts.isFetching() ? 'Actualizando...' : 'Recargar' }}
+                <button type="button" class="btn" [disabled]="isFetching()" (click)="reload()">
+                    {{ isFetching() ? 'Actualizando...' : 'Recargar' }}
                 </button>
             </div>
         </section>
 
-        @if (accounts.isLoading()) {
+        @if (isLoading()) {
             <div class="grid" aria-busy="true">
                 @for (item of [1, 2, 3, 4]; track item) {
                     <div class="card skeleton-card"></div>
                 }
             </div>
-        } @else if (accounts.error(); as err) {
+        } @else if (error(); as err) {
             <div class="error-banner" role="alert">
                 <div>
                     <strong>{{ err.code }}</strong> — {{ err.message }}
@@ -54,9 +56,9 @@ import { formatMoney, type Account, type AccountStatus, type Currency } from '..
                         <div class="meta-ref">Correlation ID: {{ err.correlationId }}</div>
                     }
                 </div>
-                <button type="button" class="btn btn-primary" (click)="accounts.reload()">Reintentar</button>
+                <button type="button" class="btn btn-primary" (click)="reload()">Reintentar</button>
             </div>
-        } @else if (accounts.data(); as list) {
+        } @else if (accounts(); as list) {
             @if (list.length === 0) {
                 <div class="card empty-state">No se encontraron cuentas con los filtros seleccionados.</div>
             } @else {
@@ -199,17 +201,39 @@ import { formatMoney, type Account, type AccountStatus, type Currency } from '..
     `,
 })
 export class AccountsListPage {
+    private readonly listAccounts = inject(ListAccountsUseCase);
+    private readonly simulation = inject(SimulationControls);
+
     protected readonly formatMoney = formatMoney;
     protected readonly statusFilter = signal<'' | AccountStatus>('');
     protected readonly currencyFilter = signal<'' | Currency>('');
+    private readonly reloadTrigger = signal(0);
 
-    protected readonly accounts = injectResource<Account[]>(() => ({
-        url: '/accounts',
-        params: {
-            status: this.statusFilter() || undefined,
-            currency: this.currencyFilter() || undefined,
-        },
-    }));
+    protected readonly accounts = signal<Account[] | null>(null);
+    protected readonly error = signal<HttpError | null>(null);
+    protected readonly isFetching = signal(false);
+    protected readonly isLoading = computed(() => this.isFetching() && this.accounts() === null);
+
+    constructor() {
+        effect((onCleanup) => {
+            const status = this.statusFilter() || undefined;
+            const currency = this.currencyFilter() || undefined;
+            // Track explicit reload and global reset notifications
+            this.reloadTrigger();
+            this.simulation.refreshTick();
+
+            const controller = new AbortController();
+            onCleanup(() => controller.abort());
+
+            untracked(() => {
+                void this.loadAccounts({ status, currency }, controller.signal);
+            });
+        });
+    }
+
+    protected reload(): void {
+        this.reloadTrigger.update((count) => count + 1);
+    }
 
     protected onStatusChange(event: Event): void {
         this.statusFilter.set((event.target as HTMLSelectElement).value as '' | AccountStatus);
@@ -217,5 +241,31 @@ export class AccountsListPage {
 
     protected onCurrencyChange(event: Event): void {
         this.currencyFilter.set((event.target as HTMLSelectElement).value as '' | Currency);
+    }
+
+    private async loadAccounts(
+        filter: { status?: AccountStatus; currency?: Currency },
+        abortSignal: AbortSignal,
+    ): Promise<void> {
+        this.isFetching.set(true);
+        this.error.set(null);
+
+        try {
+            const result = await this.listAccounts.execute(filter, abortSignal);
+            if (!abortSignal.aborted) {
+                this.accounts.set(result);
+            }
+        } catch (err) {
+            if (abortSignal.aborted || (isHttpError(err) && err.code === 'ABORTED_ERROR')) {
+                return;
+            }
+            if (isHttpError(err)) {
+                this.error.set(err);
+            }
+        } finally {
+            if (!abortSignal.aborted) {
+                this.isFetching.set(false);
+            }
+        }
     }
 }

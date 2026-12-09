@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
-import { injectApiClient, injectHttpLoading, injectPlatformClient } from '@bank/http-angular';
+import { injectHttpLoading, injectPlatformClient } from '@bank/http-angular';
 
-import { SimulationControls, type SimulationMode } from './services/simulation-controls';
+import { ResetDemoDataUseCase } from './application/use-cases/reset-demo-data.use-case';
+import { SimulationControls, type SimulationMode } from './presentation/state/simulation-controls';
 
 @Component({
     selector: 'app-root',
@@ -12,7 +13,7 @@ import { SimulationControls, type SimulationMode } from './services/simulation-c
     styleUrl: './app.css',
 })
 export class App {
-    private readonly api = injectApiClient();
+    private readonly resetDemoDataUseCase = inject(ResetDemoDataUseCase);
     private readonly platform = injectPlatformClient();
 
     protected readonly simulation = inject(SimulationControls);
@@ -27,14 +28,15 @@ export class App {
     protected clearCache(): void {
         this.platform.clear();
         this.simulation.clearError();
-        this.statusNotice.set('Caché de sesión limpiada (client.clear()).');
+        this.simulation.notifyRefresh();
+        this.statusNotice.set('Sesión y caché limpiadas (client.clear()).');
     }
 
     protected async resetDemoData(): Promise<void> {
         this.statusNotice.set(null);
         this.simulation.setMode('normal');
-        await this.api.post('/reset');
-        await this.platform.invalidate('/accounts');
+        await this.resetDemoDataUseCase.execute();
+        this.simulation.notifyRefresh();
         this.statusNotice.set('Datos simulados restaurados en @bank/mock-api.');
     }
 }
