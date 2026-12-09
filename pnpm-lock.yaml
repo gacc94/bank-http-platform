@@ -260,7 +260,7 @@ importers:
       '@angular/router':
         specifier: ^22.3.0
         version: 22.3.2(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@angular/platform-browser@22.3.2(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2)))(rxjs@7.8.2)
-      '@bank/http-angular':
+      '@bank-http/angular':
         specifier: workspace:*
         version: link:../../packages/http-angular
       rxjs:
@@ -304,7 +304,7 @@ importers:
 
   apps/movements-app:
     dependencies:
-      '@bank/http-react':
+      '@bank-http/react':
         specifier: workspace:*
         version: link:../../packages/http-react
       react:
@@ -332,7 +332,7 @@ importers:
 
   packages/http-angular:
     dependencies:
-      '@bank/http-core':
+      '@bank-http/core':
         specifier: workspace:*
         version: link:../http-core
     devDependencies:
@@ -353,7 +353,7 @@ importers:
 
   packages/http-react:
     dependencies:
-      '@bank/http-core':
+      '@bank-http/core':
         specifier: workspace:*
         version: link:../http-core
     devDependencies:

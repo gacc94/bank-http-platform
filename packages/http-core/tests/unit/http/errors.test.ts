@@ -25,7 +25,7 @@ describe('isHttpError', () => {
 
     it('returns true for symbol-branded errors coming from another module realm', () => {
         const crossRealmError = {
-            [Symbol.for('@bank/http-core.http-error')]: true,
+            [Symbol.for('@bank-http/core.http-error')]: true,
             code: 'TIMEOUT_ERROR',
             message: 'Timed out',
             retryable: true,

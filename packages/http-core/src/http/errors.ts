@@ -28,7 +28,7 @@ export interface HttpErrorOptions {
 
 // Branded with `Symbol.for` so `isHttpError()` stays reliable across ESM/CJS
 // boundaries or multiple module evaluations where `instanceof` alone can fail.
-const HTTP_ERROR_SYMBOL = Symbol.for('@bank/http-core.http-error');
+const HTTP_ERROR_SYMBOL = Symbol.for('@bank-http/core.http-error');
 const MAX_PLAIN_ERROR_MESSAGE_LENGTH = 200;
 const MARKUP_PREFIX_RE = /^\s*<[!a-z?/]/i;
 

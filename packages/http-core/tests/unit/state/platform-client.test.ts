@@ -50,7 +50,7 @@ describe('createPlatformClient & isPlatformClient', () => {
     });
 
     it('recognizes symbol-branded PlatformClient instances across module realms', () => {
-        const crossRealm = { [Symbol.for('@bank/http-core.platform-client')]: true };
+        const crossRealm = { [Symbol.for('@bank-http/core.platform-client')]: true };
 
         const recognized = isPlatformClient(crossRealm);
 

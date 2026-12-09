@@ -10,14 +10,14 @@ import {
     type ResourceState,
     type ResourceStatus,
     type UnwrapHttpResponse,
-} from '@bank/http-core';
+} from '@bank-http/core';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { usePlatformClient } from './context';
 
 /**
  * Reactive React hook result returned by `useResource()`.
- * Symmetrical with `@bank/http-angular`'s `HttpResourceRef`.
+ * Symmetrical with `@bank-http/angular`'s `HttpResourceRef`.
  */
 export interface HttpResourceResult<TData> {
     readonly state: ResourceState<TData>;

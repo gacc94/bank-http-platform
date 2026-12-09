@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
-import type { HttpTransport, RawResponse } from '@bank/http-angular';
+import type { HttpTransport, RawResponse } from '@bank-http/angular';
 import { describe, expect, it } from 'vitest';
 
 import { App } from './app';

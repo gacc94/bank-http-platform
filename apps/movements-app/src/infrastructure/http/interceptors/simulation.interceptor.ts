@@ -1,4 +1,4 @@
-import type { HttpPlatformInterceptor } from '@bank/http-react';
+import type { HttpPlatformInterceptor } from '@bank-http/react';
 
 import type { SimulationStore } from '../../../presentation/state/simulation.store';
 

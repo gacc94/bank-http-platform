@@ -24,7 +24,7 @@ export default defineConfig({
                             },
                             {
                                 group: ['**/http-core/src/**', '../../http-core/**'],
-                                message: 'Always consume @bank/http-core through its public package entry.',
+                                message: 'Always consume @bank-http/core through its public package entry.',
                             },
                             {
                                 group: ['./index', './index.*'],

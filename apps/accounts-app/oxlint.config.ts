@@ -4,8 +4,8 @@ import rootConfig from '../../oxlint.config.ts';
 
 const BASE_CONSUMER_PATTERNS = [
     {
-        group: ['@bank/http-core', '@bank/http-core/*'],
-        message: 'Consumer apps must import through @bank/http-angular rather than @bank/http-core directly.',
+        group: ['@bank-http/core', '@bank-http/core/*'],
+        message: 'Consumer apps must import through @bank-http/angular rather than @bank-http/core directly.',
     },
     {
         group: ['**/packages/*/src/**'],
@@ -40,6 +40,7 @@ export default defineConfig({
                                 group: [
                                     '@angular/*',
                                     '@bank/*',
+                                    '@bank-http/*',
                                     '**/application/**',
                                     '**/infrastructure/**',
                                     '**/presentation/**',
@@ -61,7 +62,7 @@ export default defineConfig({
                         patterns: [
                             ...BASE_CONSUMER_PATTERNS,
                             {
-                                group: ['@bank/*', '**/infrastructure/**', '**/presentation/**'],
+                                group: ['@bank/*', '@bank-http/*', '**/infrastructure/**', '**/presentation/**'],
                                 message:
                                     'Application use cases may only depend on domain ports/models, not infrastructure or UI.',
                             },

@@ -1,4 +1,4 @@
-import { createPlatformClient, type HttpClientConfig, type PlatformClient } from '@bank/http-react';
+import { createPlatformClient, type HttpClientConfig, type PlatformClient } from '@bank-http/react';
 
 import type { SimulationStore } from '../../presentation/state/simulation.store';
 import { createTelemetryErrorHandler } from './handlers/telemetry-error.handler';

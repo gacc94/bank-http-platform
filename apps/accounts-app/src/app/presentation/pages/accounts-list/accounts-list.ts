@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { isHttpError, type HttpError } from '@bank/http-angular';
+import { isHttpError, type HttpError } from '@bank-http/angular';
 
 import { ListAccountsUseCase } from '../../../application/use-cases/list-accounts.use-case';
 import { formatMoney, type Account, type AccountStatus, type Currency } from '../../../domain/models/account.model';

@@ -1,5 +1,5 @@
 import { assertInInjectionContext, inject, InjectionToken, type Injector } from '@angular/core';
-import type { ApiClient, PlatformClient } from '@bank/http-core';
+import type { ApiClient, PlatformClient } from '@bank-http/core';
 
 /**
  * Angular DI token holding the scoped `PlatformClient` instance configured via

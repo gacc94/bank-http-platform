@@ -1,4 +1,4 @@
-import { useHttpLoading } from '@bank/http-react';
+import { useHttpLoading } from '@bank-http/react';
 
 export function GlobalLoadingBar() {
     const isLoading = useHttpLoading();

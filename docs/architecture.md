@@ -1,6 +1,6 @@
 # Arquitectura Base — Bank HTTP Platform
 
-La plataforma adopta el patrón **Headless Core + Thin Framework Adapters** (inspirado en TanStack): toda la lógica HTTP, resiliencia, manejo de errores y gestión de estado asíncrono vive en un único núcleo agnóstico (`@bank/http-core`), mientras que los adaptadores (`@bank/http-angular` y `@bank/http-react`) son capas delgadas que conectan sus primitivas reactivas al ecosistema de cada framework.
+La plataforma adopta el patrón **Headless Core + Thin Framework Adapters** (inspirado en TanStack): toda la lógica HTTP, resiliencia, manejo de errores y gestión de estado asíncrono vive en un único núcleo agnóstico (`@bank-http/core`), mientras que los adaptadores (`@bank-http/angular` y `@bank-http/react`) son capas delgadas que conectan sus primitivas reactivas al ecosistema de cada framework.
 
 ## 1. Arquitectura de capas y dependencias
 
@@ -12,12 +12,12 @@ flowchart TD
     end
 
     subgraph Adapters["Thin Framework Adapters (packages/*)"]
-        ANG["@bank/http-angular (Signals + DI + DestroyRef)"]
-        REA["@bank/http-react (Hooks + useSyncExternalStore)"]
+        ANG["@bank-http/angular (Signals + DI + DestroyRef)"]
+        REA["@bank-http/react (Hooks + useSyncExternalStore)"]
     end
 
     subgraph Core["Núcleo Agnóstico — 0 dependencias de UI (packages/http-core)"]
-        CORE["@bank/http-core (ApiClient, PlatformClient, Resource, Mutation, LoadingManager)"]
+        CORE["@bank-http/core (ApiClient, PlatformClient, Resource, Mutation, LoadingManager)"]
     end
 
     subgraph Infra["Transporte y Servicios Simulados"]
@@ -37,16 +37,16 @@ flowchart TD
 
 | Paquete / Capa           | Puede importar                                                              | Prohibido importar                        |
 | ------------------------ | --------------------------------------------------------------------------- | ----------------------------------------- |
-| **`@bank/http-core`**    | Solo TypeScript / Web APIs estándar (`fetch`, `AbortController`, `Headers`) | `@angular/*`, `react`, `react-dom`, `vue` |
-| **`@bank/http-angular`** | `@bank/http-core` (`dependencies`), `@angular/core` (`peerDependencies`)    | `react`, `react-dom`, `vue`               |
-| **`@bank/http-react`**   | `@bank/http-core` (`dependencies`), `react` (`peerDependencies`)            | `@angular/*`, `vue`                       |
+| **`@bank-http/core`**    | Solo TypeScript / Web APIs estándar (`fetch`, `AbortController`, `Headers`) | `@angular/*`, `react`, `react-dom`, `vue` |
+| **`@bank-http/angular`** | `@bank-http/core` (`dependencies`), `@angular/core` (`peerDependencies`)    | `react`, `react-dom`, `vue`               |
+| **`@bank-http/react`**   | `@bank-http/core` (`dependencies`), `react` (`peerDependencies`)            | `@angular/*`, `vue`                       |
 | **`apps/*`**             | Su adaptador correspondiente (y tipos del core si aplica)                   | Imports relativos hacia `packages/*/src`  |
 
 > Cada consumidor declara el paquete como dependencia real del workspace (`workspace:*`), consumiendo el bundle compilado (`dist/` y `exports`), nunca archivos fuente internos.
 
 ---
 
-## 2. Arquitectura interna de `@bank/http-core`
+## 2. Arquitectura interna de `@bank-http/core`
 
 El core se divide en dos subcapas cohesionadas: **`http/`** (transporte, pipeline, resiliencia y errores) y **`state/`** (estado asíncrono agnóstico mediante `Subscribable`).
 
@@ -93,7 +93,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant UI as Componente (Angular / React)
-    participant AD as Adapter (@bank/http-angular o react)
+    participant AD as Adapter (@bank-http/angular o react)
     participant RES as Resource / Mutation (http-core)
     participant API as ApiClient + Interceptores
     participant TR as FetchTransport (fetch)
@@ -155,7 +155,7 @@ bank-http-platform/
 │       ├── 004-security-boundaries-and-banking-hardening.md
 │       └── 005-angular-adapter-signals-and-di.md
 ├── packages/
-│   ├── http-core/                          # @bank/http-core (0 deps de UI, núcleo agnóstico)
+│   ├── http-core/                          # @bank-http/core (0 deps de UI, núcleo agnóstico)
 │   │   ├── src/
 │   │   │   ├── primitives/
 │   │   │   │   └── subscribable.ts         # Primitiva Observer Push/Pull (0 imports internos)
@@ -180,7 +180,7 @@ bank-http-platform/
 │   │   │   ├── unit/                       # Pruebas unitarias aisladas (MockTransport)
 │   │   │   └── integration/                # Flujos completos contra MSW (msw/node)
 │   │   └── package.json
-│   ├── http-angular/                       # @bank/http-angular (peer: @angular/core >=20, dep: @bank/http-core)
+│   ├── http-angular/                       # @bank-http/angular (peer: @angular/core >=20, dep: @bank-http/core)
 │   │   ├── src/
 │   │   │   ├── tokens.ts                   # HTTP_PLATFORM_CLIENT, injectPlatformClient, injectApiClient
 │   │   │   ├── features.ts                 # withHttpInterceptors, withHttpRetry, withHttpErrorMapper, withHttpErrorHandler
@@ -191,7 +191,7 @@ bank-http-platform/
 │   │   │   └── index.ts                    # Barrel público v1 (10 primitivas + re-exports curados del core)
 │   │   ├── tests/unit/                     # Tests con Angular TestBed zoneless (Signals + DestroyRef)
 │   │   └── package.json
-│   └── http-react/                         # @bank/http-react (peer: react, dep: @bank/http-core)
+│   └── http-react/                         # @bank-http/react (peer: react, dep: @bank-http/core)
 │       ├── src/
 │       │   ├── context.tsx                 # HttpPlatformProvider + usePlatformClient
 │       │   ├── use-resource.ts             # useResource (useSyncExternalStore)

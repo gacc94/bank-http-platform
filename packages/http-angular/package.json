@@ -1,7 +1,7 @@
 {
-    "name": "@bank/http-angular",
+    "name": "@bank-http/angular",
     "version": "0.1.0",
-    "description": "Thin Angular Signals and DI adapter over @bank/http-core for standardized banking REST consumption.",
+    "description": "Thin Angular Signals and DI adapter over @bank-http/core for standardized banking REST consumption.",
     "keywords": [
         "angular",
         "dependency-injection",
@@ -26,7 +26,8 @@
     },
     "files": [
         "dist",
-        "README.md"
+        "README.md",
+        "LICENSE"
     ],
     "type": "module",
     "sideEffects": false,
@@ -46,6 +47,9 @@
         },
         "./package.json": "./package.json"
     },
+    "publishConfig": {
+        "access": "public"
+    },
     "scripts": {
         "build": "tsdown",
         "lint": "oxlint .",
@@ -56,7 +60,7 @@
         "test:build": "publint --strict && attw --pack"
     },
     "dependencies": {
-        "@bank/http-core": "workspace:*"
+        "@bank-http/core": "workspace:*"
     },
     "devDependencies": {
         "@angular/compiler": "^22.3.2",

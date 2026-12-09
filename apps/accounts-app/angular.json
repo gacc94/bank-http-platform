@@ -55,7 +55,7 @@
                     "builder": "@angular/build:dev-server",
                     "options": {
                         "prebundle": {
-                            "exclude": ["@bank/http-angular", "@bank/http-core"]
+                            "exclude": ["@bank-http/angular", "@bank-http/core"]
                         }
                     },
                     "configurations": {

@@ -1,4 +1,4 @@
-import type { HttpError } from '@bank/http-react';
+import type { HttpError } from '@bank-http/react';
 
 /**
  * Translates technical HTTP status errors into domain-friendly Spanish banking

@@ -20,7 +20,7 @@ import {
     type ResourceState,
     type ResourceStatus,
     type UnwrapHttpResponse,
-} from '@bank/http-core';
+} from '@bank-http/core';
 
 import { injectPlatformClient } from './tokens';
 

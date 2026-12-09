@@ -12,7 +12,7 @@ export {
     type UseResourceOptions,
 } from './use-resource';
 
-// Curated re-exports from @bank/http-core (symmetrical with @bank/http-angular)
+// Curated re-exports from @bank-http/core (symmetrical with @bank-http/angular)
 export {
     HttpError,
     PlatformClient,
@@ -49,4 +49,4 @@ export {
     type ResourceStatus as HttpResourceStatus,
     type RetryConfig,
     type UnwrapHttpResponse,
-} from '@bank/http-core';
+} from '@bank-http/core';

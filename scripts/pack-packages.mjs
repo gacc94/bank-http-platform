@@ -9,6 +9,7 @@ const outDir = resolve(workspaceRoot, process.argv[2] ?? 'dist-packages');
 const REQUIRED_TARBALL_ENTRIES = [
     'package/package.json',
     'package/README.md',
+    'package/LICENSE',
     'package/dist/index.js',
     'package/dist/index.cjs',
     'package/dist/index.d.ts',

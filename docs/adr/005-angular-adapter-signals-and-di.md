@@ -1,13 +1,13 @@
-# ADR-005: Diseño del adaptador `@bank/http-angular` (Signals, DI funcional y empaquetado ligero)
+# ADR-005: Diseño del adaptador `@bank-http/angular` (Signals, DI funcional y empaquetado ligero)
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-08
 
 ## Contexto
 
-Aunque `@bank/http-core` resuelve el consumo REST, los interceptores, la resiliencia, el manejo centralizado de errores y el estado observable (`Subscribable`) sin depender de ningún framework, un equipo de producto Angular no debería escribir manualmente `InjectionToken`, suscripciones imperativas ni limpieza en `DestroyRef` en cada componente.
+Aunque `@bank-http/core` resuelve el consumo REST, los interceptores, la resiliencia, el manejo centralizado de errores y el estado observable (`Subscribable`) sin depender de ningún framework, un equipo de producto Angular no debería escribir manualmente `InjectionToken`, suscripciones imperativas ni limpieza en `DestroyRef` en cada componente.
 
-Al diseñar `@bank/http-angular` debemos responder a cuatro necesidades concretas del ecosistema Angular moderno (**v20+**, _standalone_ y _zoneless_):
+Al diseñar `@bank-http/angular` debemos responder a cuatro necesidades concretas del ecosistema Angular moderno (**v20+**, _standalone_ y _zoneless_):
 
 1. **Integración nativa con DI y SSR:** una instancia aislada por aplicación/solicitud SSR, configurable en `app.config.ts` sin singletons globales.
 2. **Reactividad idiomática basada en Signals:** lecturas reactivas que reaccionan automáticamente a cambios de `input()`/`signal()`, mutaciones seguras desde templates y señal global de carga.
@@ -18,7 +18,7 @@ Al diseñar `@bank/http-angular` debemos responder a cuatro necesidades concreta
 
 ### 1. Superficie pública v1 acotada y sin colisiones con `@angular/core`
 
-`@bank/http-angular` v1 expone únicamente **10 primitivas funcionales** (más el token `HTTP_PLATFORM_CLIENT` y re-exports curados de `@bank/http-core`):
+`@bank-http/angular` v1 expone únicamente **10 primitivas funcionales** (más el token `HTTP_PLATFORM_CLIENT` y re-exports curados de `@bank-http/core`):
 
 - **Configuración DI:** `provideHttpPlatform(input?, ...features)` con features exclusivamente comportamentales prefijados con `withHttp*`: `withHttpInterceptors`, `withHttpRetry`, `withHttpErrorMapper` (transforma el error) y `withHttpErrorHandler` (solo lo observa). Propiedades planas como `headers` y `credentials` viven directamente en `HttpClientConfig` para no inflar la API con features redundantes.
 - **Acceso DI:** `injectPlatformClient()` e `injectApiClient()` (vía de escape para coexistir con RxJS o librerías de caché dedicadas usando únicamente la capa HTTP estandarizada).
@@ -52,11 +52,11 @@ Este esquema es **100% compatible con futuros schematics `ng add`**: Angular CLI
 
 ## Alternativas descartadas
 
-- **Envolver `HttpClient` de Angular + RxJS (`Observable`):** duplicaría el motor de transporte respecto a `@bank/http-core` y acoplaría la plataforma a RxJS.
+- **Envolver `HttpClient` de Angular + RxJS (`Observable`):** duplicaría el motor de transporte respecto a `@bank-http/core` y acoplaría la plataforma a RxJS.
 - **Exponer wrappers por verbo (`injectHttpGet`/`Post`/`Put`/`Delete`) y features redundantes (`withHeaders`/`withCredentials`) en v1:** aumentan la superficie de mantenimiento SemVer sin añadir capacidades que no existan ya en `injectResource`, `injectMutation` y `HttpClientConfig` (pueden añadirse de forma 100% aditiva en `1.x` si la adopción lo justifica).
 - **Compilar con `ng-packagr`:** innecesario sin componentes ni templates Ivy.
 
 ## Consecuencias
 
-- **Positivas:** API v1 pequeña (10 piezas), sin colisiones de tipos con `@angular/core`, 100% compatible con _zoneless_ y SSR, coexistencia limpia vía `injectApiClient()`, y cero lógica HTTP duplicada respecto a `@bank/http-core`.
+- **Positivas:** API v1 pequeña (10 piezas), sin colisiones de tipos con `@angular/core`, 100% compatible con _zoneless_ y SSR, coexistencia limpia vía `injectApiClient()`, y cero lógica HTTP duplicada respecto a `@bank-http/core`.
 - **Trade-offs:** Requiere escribir el fetcher en `injectResource`/`injectMutation` (1 línea más explícita) a cambio de menor superficie pública y mayor flexibilidad para combinar llamadas o transformar respuestas.

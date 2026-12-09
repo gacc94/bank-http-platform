@@ -1,4 +1,4 @@
-import { createPlatformClient, type ApiClient, type HttpClientConfig, type PlatformClient } from '@bank/http-core';
+import { createPlatformClient, type ApiClient, type HttpClientConfig, type PlatformClient } from '@bank-http/core';
 import {
     createContext,
     createElement,

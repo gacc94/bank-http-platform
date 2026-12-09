@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import type { HttpPlatformInterceptor } from '@bank/http-angular';
+import type { HttpPlatformInterceptor } from '@bank-http/angular';
 
 import { SimulationControls } from '../../../presentation/state/simulation-controls';
 

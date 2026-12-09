@@ -7,7 +7,7 @@ import {
     type HttpErrorMapper,
     type HttpInterceptor,
     type RetryConfig,
-} from '@bank/http-core';
+} from '@bank-http/core';
 
 export type HttpPlatformFeature =
     | { readonly kind: 'interceptors'; readonly interceptors: readonly HttpInterceptor[] }

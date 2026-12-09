@@ -20,7 +20,7 @@ export {
     type ResourceRequestInput,
 } from './inject-resource';
 
-// Curated re-exports from @bank/http-core (aliased where Angular exports a homonym)
+// Curated re-exports from @bank-http/core (aliased where Angular exports a homonym)
 export {
     HttpError,
     PlatformClient,
@@ -55,4 +55,4 @@ export {
     type ResourceStatus as HttpResourceStatus,
     type RetryConfig,
     type UnwrapHttpResponse,
-} from '@bank/http-core';
+} from '@bank-http/core';

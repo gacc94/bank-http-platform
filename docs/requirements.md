@@ -4,7 +4,7 @@ Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering
 
 ---
 
-## 1. Requerimientos de `@bank/http-core`
+## 1. Requerimientos de `@bank-http/core`
 
 ### 1.1 Capa HTTP (`src/http/`)
 
@@ -31,9 +31,9 @@ Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering
 
 ## 2. Requerimientos de los adaptadores por framework
 
-### 2.1 `@bank/http-angular`
+### 2.1 `@bank-http/angular`
 
-- **Dependencias**: `@bank/http-core` en `dependencies` (`workspace:*`) y `@angular/core` (`>=20.0.0`) en `peerDependencies`.
+- **Dependencias**: `@bank-http/core` en `dependencies` (`workspace:*`) y `@angular/core` (`>=20.0.0`) en `peerDependencies`.
 - **Provider y features**: `provideHttpPlatform(config | instance | factory, ...features)` usando `makeEnvironmentProviders` y `useFactory`, junto con `withHttpInterceptors`, `withHttpRetry`, `withHttpErrorMapper` y `withHttpErrorHandler` (ejecutados en `runInInjectionContext`).
 - **APIs reactivas basadas en Signals (superficie v1 minimalista)**:
     - `injectResource<T>(keyOrFn, fetcher, options?)` → `HttpResourceRef<T>`: soporta clave fija o función reactiva de Signals, cancelando peticiones previas en `effect` `onCleanup` solo cuando `!resource.hasObservers`.
@@ -41,9 +41,9 @@ Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering
     - `injectHttpLoading()`: retorna `Signal<boolean>` global conectado a `LoadingManager`.
     - `injectPlatformClient()` e `injectApiClient()`: acceso de bajo nivel para `clear()` en logout o coexistencia solo-HTTP con RxJS / librerías externas.
 
-### 2.2 `@bank/http-react`
+### 2.2 `@bank-http/react`
 
-- **Dependencias**: `@bank/http-core` en `dependencies` (`workspace:*`) y `react` (`>=18`) en `peerDependencies`.
+- **Dependencias**: `@bank-http/core` en `dependencies` (`workspace:*`) y `react` (`>=18`) en `peerDependencies`.
 - **Provider**: `<HttpPlatformProvider client={...}>` (o configuración directa) + `usePlatformClient()`.
 - **Hooks simétricos sobre `useSyncExternalStore`**:
     - `useHttpGet<T>(urlOrNull, options?)`
@@ -70,10 +70,10 @@ Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering
 ### 3.2 Consumidores independientes
 
 - **Consumidor A — `apps/accounts-app` (Angular standalone + Signals)**:
-    - Usa `@bank/http-angular` como dependencia del workspace.
+    - Usa `@bank-http/angular` como dependencia del workspace.
     - Muestra barra de carga global (`injectHttpLoading()`), listado de cuentas, vista de detalle reactivo (`/accounts/:id` con `withComponentInputBinding()`), visualización clara de `HttpError` con botón de reintento y control para simular latencia/error.
 - **Consumidor B — `apps/movements-app` (React + Vite)**:
-    - Usa `@bank/http-react` como dependencia del workspace.
+    - Usa `@bank-http/react` como dependencia del workspace.
     - Muestra indicador de carga global y por acción, listado de movimientos, vista de detalle, formulario de registro (`POST /api/movements`) con invalidación automática de la lista (`invalidates: ['/movements']`) y manejo visual de errores de validación/servidor.
 
 ---
@@ -95,4 +95,4 @@ Para mantener el foco en la calidad técnica del reto, se descartan intencionalm
 - Caché avanzado tipo SWR (`staleTime`, revalidación por foco de ventana, garbage collection por timers, persistencia en `localStorage`).
 - _Optimistic updates_ o paginación infinita.
 - Integración con servicios bancarios reales o flujos OAuth reales (se demuestra extensibilidad vía interceptores).
-- Schematics `ng-add` en `@bank/http-angular` (opcional solo si queda margen al cerrar todos los entregables obligatorios; de lo contrario, documentado en el roadmap de evolución).
+- Schematics `ng-add` en `@bank-http/angular` (opcional solo si queda margen al cerrar todos los entregables obligatorios; de lo contrario, documentado en el roadmap de evolución).

@@ -1,5 +1,5 @@
 {
-    "name": "@bank/http-core",
+    "name": "@bank-http/core",
     "version": "0.1.0",
     "description": "Framework-agnostic HTTP client, centralized error handling, loading state, and async resource core for banking frontends.",
     "keywords": [
@@ -26,7 +26,8 @@
     },
     "files": [
         "dist",
-        "README.md"
+        "README.md",
+        "LICENSE"
     ],
     "type": "module",
     "sideEffects": false,
@@ -45,6 +46,9 @@
             }
         },
         "./package.json": "./package.json"
+    },
+    "publishConfig": {
+        "access": "public"
     },
     "scripts": {
         "build": "tsdown",

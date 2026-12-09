@@ -4,7 +4,11 @@ on:
     workflow_dispatch:
         inputs:
             dry_run:
-                description: 'Run release in dry-run mode without pushing tags or creating a GitHub Release'
+                description: 'Run release in dry-run mode without publishing, pushing tags, or creating a GitHub Release'
+                type: boolean
+                default: true
+            publish_npm:
+                description: 'Publish @bank-http/* packages to npmjs.org (uses OIDC Trusted Publishing or NPM_TOKEN)'
                 type: boolean
                 default: true
             specifier:
@@ -96,6 +100,27 @@ jobs:
                   path: dist-packages/*.tgz
                   if-no-files-found: error
                   retention-days: 90
+
+            - name: Dry-run npm publish
+              if: inputs.dry_run == true && inputs.publish_npm == true
+              env:
+                  DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
+              run: pnpm -r --filter "./packages/*" publish --access public --tag "$DIST_TAG" --dry-run --no-git-checks
+
+            - name: Publish @bank-http/* packages to npmjs.org
+              if: inputs.dry_run == false && inputs.publish_npm == true
+              env:
+                  DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
+                  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+                  NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+              run: |
+                  if [ -n "$NPM_TOKEN" ]; then
+                    echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> ~/.npmrc
+                  else
+                    # Ensure npm >= 11.5.1 for OIDC Trusted Publishing without stored tokens.
+                    npm install -g npm@latest
+                  fi
+                  pnpm -r --filter "./packages/*" publish --access public --tag "$DIST_TAG" --provenance --no-git-checks
 
             - name: Push release commit, tags, and create GitHub Release
               if: inputs.dry_run == false

@@ -15,7 +15,7 @@ import type {
     MutationStatus,
     PlatformMutationConfig,
     UnwrapHttpResponse,
-} from '@bank/http-core';
+} from '@bank-http/core';
 
 import { injectPlatformClient, resolveFromInjector } from './tokens';
 

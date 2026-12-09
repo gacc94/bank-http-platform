@@ -1,7 +1,7 @@
 {
-    "name": "@bank/http-react",
+    "name": "@bank-http/react",
     "version": "0.1.0",
-    "description": "Thin React hooks and Context adapter over @bank/http-core for standardized banking REST consumption.",
+    "description": "Thin React hooks and Context adapter over @bank-http/core for standardized banking REST consumption.",
     "keywords": [
         "error-handling",
         "hooks",
@@ -25,7 +25,8 @@
     },
     "files": [
         "dist",
-        "README.md"
+        "README.md",
+        "LICENSE"
     ],
     "type": "module",
     "sideEffects": false,
@@ -45,6 +46,9 @@
         },
         "./package.json": "./package.json"
     },
+    "publishConfig": {
+        "access": "public"
+    },
     "scripts": {
         "build": "tsdown",
         "lint": "oxlint .",
@@ -55,7 +59,7 @@
         "test:build": "publint --strict && attw --pack"
     },
     "dependencies": {
-        "@bank/http-core": "workspace:*"
+        "@bank-http/core": "workspace:*"
     },
     "devDependencies": {
         "@testing-library/react": "^16.3.0",

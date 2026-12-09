@@ -10,7 +10,7 @@ import {
     untracked,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { isHttpError, type HttpError } from '@bank/http-angular';
+import { isHttpError, type HttpError } from '@bank-http/angular';
 
 import { GetAccountDetailUseCase } from '../../../application/use-cases/get-account-detail.use-case';
 import { UpdateAccountAliasUseCase } from '../../../application/use-cases/update-account-alias.use-case';

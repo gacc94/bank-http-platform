@@ -2,7 +2,7 @@ export type Listener = () => void;
 
 /**
  * Minimal framework-agnostic Observer primitive powering every reactive piece in
- * `@bank/http-core` (`LoadingManager`, `Resource`, `Mutation`).
+ * `@bank-http/core` (`LoadingManager`, `Resource`, `Mutation`).
  *
  * Uses a Push/Pull (External Store) model: `notify()` signals *that* state changed
  * without pushing payloads, and subscribers pull an immutable snapshot via

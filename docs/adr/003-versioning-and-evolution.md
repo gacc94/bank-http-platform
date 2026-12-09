@@ -17,7 +17,7 @@ Una plataforma compartida entre múltiples equipos bancarios debe poder incorpor
 
 ## Alternativas descartadas
 
-- **Versionado independiente desde el día 1:** aumenta la carga cognitiva de soporte al obligar a los equipos a verificar qué versión de `@bank/http-angular` es compatible con qué versión de `@bank/http-core`.
+- **Versionado independiente desde el día 1:** aumenta la carga cognitiva de soporte al obligar a los equipos a verificar qué versión de `@bank-http/angular` es compatible con qué versión de `@bank-http/core`.
 - **Consumo por rutas relativas dentro del monorepo:** impide validar los contratos reales de distribución (`exports`, `.d.ts`, `peerDependencies`).
 
 ## Consecuencias

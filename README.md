@@ -17,9 +17,9 @@ Librería reutilizable e independiente de frameworks que estandariza el consumo 
 
 | Paquete                  | Enfoque                                                                                            | Documentación                                    |
 | ------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| **`@bank/http-core`**    | Núcleo agnóstico (`0 deps`): REST tipado, `parse`, interceptores, resiliencia y estado observable. | [Guía de uso](./packages/http-core/README.md)    |
-| **`@bank/http-angular`** | Adaptador delgado para Angular 20+ (_standalone_, DI funcional, Signals, _zoneless_).              | [Guía de uso](./packages/http-angular/README.md) |
-| **`@bank/http-react`**   | Adaptador delgado para React 18/19 (Context, `useSyncExternalStore`, `StrictMode`).                | [Guía de uso](./packages/http-react/README.md)   |
+| **`@bank-http/core`**    | Núcleo agnóstico (`0 deps`): REST tipado, `parse`, interceptores, resiliencia y estado observable. | [Guía de uso](./packages/http-core/README.md)    |
+| **`@bank-http/angular`** | Adaptador delgado para Angular 20+ (_standalone_, DI funcional, Signals, _zoneless_).              | [Guía de uso](./packages/http-angular/README.md) |
+| **`@bank-http/react`**   | Adaptador delgado para React 18/19 (Context, `useSyncExternalStore`, `StrictMode`).                | [Guía de uso](./packages/http-react/README.md)   |
 
 ## Consumidores y API simulada
 

@@ -24,6 +24,8 @@
         "build": "nx run-many -t build",
         "build:packages": "nx run-many -t build --projects=\"packages/*\" --output-style=static",
         "pack:packages": "node scripts/pack-packages.mjs",
+        "publish:dry": "pnpm -r --filter \"./packages/*\" publish --access public --dry-run --no-git-checks",
+        "publish:packages": "pnpm -r --filter \"./packages/*\" publish --access public --no-git-checks",
         "test": "nx run-many -t test",
         "test:build": "nx run-many -t test:build",
         "test:pr": "nx affected --targets=lint,typecheck,test,build,test:build --output-style=static",

@@ -1,4 +1,4 @@
-import { isHttpError, type HttpError } from '@bank/http-react';
+import { isHttpError, type HttpError } from '@bank-http/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { formatDate, formatMoney, type Movement, type MovementType } from '../../domain/models/movement.model';
@@ -81,7 +81,7 @@ export function MovementsList({ selectedId, onSelect }: MovementsListProps) {
                     <h1>Movimientos</h1>
                     <p className="subtitle">
                         Arquitectura hexagonal con <code>useApiClient()</code> en repositorio HTTP y casos de uso vía{' '}
-                        <code>@bank/http-react</code>.
+                        <code>@bank-http/react</code>.
                     </p>
                 </div>
 

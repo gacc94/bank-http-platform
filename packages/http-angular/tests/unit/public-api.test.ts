@@ -54,7 +54,7 @@ interface ExpectedAngularPublicTypeContract {
     fnMutationBuilder: (...args: never[]) => unknown;
 }
 
-describe('@bank/http-angular public API surface', () => {
+describe('@bank-http/angular public API surface', () => {
     it('maintains a stable, collision-free v1 runtime export surface', () => {
         const exportedKeys = Object.keys(api).toSorted();
 

@@ -1,4 +1,4 @@
-import type { HttpError } from '@bank/http-react';
+import type { HttpError } from '@bank-http/react';
 
 import type { SimulationStore } from '../../../presentation/state/simulation.store';
 

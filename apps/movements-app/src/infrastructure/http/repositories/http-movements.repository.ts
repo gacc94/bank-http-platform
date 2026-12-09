@@ -1,4 +1,4 @@
-import { encodePath, type ApiClient } from '@bank/http-react';
+import { encodePath, type ApiClient } from '@bank-http/react';
 
 import type { Account, CreateMovementInput, Movement, MovementFilter } from '../../../domain/models/movement.model';
 import type { MovementsRepository } from '../../../domain/ports/movements.repository';
@@ -6,7 +6,7 @@ import { parseAccounts, parseMovement, parseMovements } from '../mappers/movemen
 
 /**
  * Driven HTTP adapter implementing the `MovementsRepository` domain port using
- * `@bank/http-react`'s base `ApiClient` with in-pipeline `parse` validation
+ * `@bank-http/react`'s base `ApiClient` with in-pipeline `parse` validation
  * and `encodePath` segment encoding.
  */
 export function createHttpMovementsRepository(api: ApiClient): MovementsRepository {

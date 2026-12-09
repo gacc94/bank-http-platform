@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
-import { injectHttpLoading, injectPlatformClient } from '@bank/http-angular';
+import { injectHttpLoading, injectPlatformClient } from '@bank-http/angular';
 
 import { ResetDemoDataUseCase } from './application/use-cases/reset-demo-data.use-case';
 import { SimulationControls, type SimulationMode } from './presentation/state/simulation-controls';

@@ -1,8 +1,8 @@
-# @bank/http-react
+# @bank-http/react
 
 > **HTTP bancario idiomático para React 18 y 19 en 2 pasos.** React Context, `useSyncExternalStore`, cero singletons globales y 100% listo para `StrictMode` y Concurrent Rendering.
 
-Deja de cablear `fetch`, `AbortController`, reintentos, interceptores y barras de carga a mano en cada app React. `@bank/http-react` conecta tu árbol de componentes con **`@bank/http-core`** mediante `<HttpPlatformProvider>`, `useApiClient()` y `useHttpLoading()` — manteniendo tus microfrontends y requests SSR completamente aislados.
+Deja de cablear `fetch`, `AbortController`, reintentos, interceptores y barras de carga a mano en cada app React. `@bank-http/react` conecta tu árbol de componentes con **`@bank-http/core`** mediante `<HttpPlatformProvider>`, `useApiClient()` y `useHttpLoading()` — manteniendo tus microfrontends y requests SSR completamente aislados.
 
 ---
 
@@ -22,28 +22,28 @@ Deja de cablear `fetch`, `AbortController`, reintentos, interceptores y barras d
 **pnpm**
 
 ```bash
-pnpm add @bank/http-react
+pnpm add @bank-http/react
 ```
 
 **npm**
 
 ```bash
-npm install @bank/http-react
+npm install @bank-http/react
 ```
 
 **yarn**
 
 ```bash
-yarn add @bank/http-react
+yarn add @bank-http/react
 ```
 
-> Si consumes desde un registro corporativo privado, configura el scope `@bank` en tu `.npmrc`:
+> Disponible en npmjs sin configuración adicional. Si consumes desde un registro corporativo privado, configura el scope `@bank-http` en tu `.npmrc`:
 >
 > ```ini
-> @bank:registry=https://registry.example.internal/npm/
+> @bank-http:registry=https://registry.example.internal/npm/
 > ```
 >
-> `@bank/http-core` se instala automáticamente como dependencia y `react >= 18.0.0` es `peerDependency`. Importa `HttpError` e `isHttpError` desde `@bank/http-react` para evitar copias duplicadas.
+> `@bank-http/core` se instala automáticamente como dependencia y `react >= 18.0.0` es `peerDependency`. Importa `HttpError` e `isHttpError` desde `@bank-http/react` para evitar copias duplicadas.
 
 ---
 
@@ -52,7 +52,7 @@ yarn add @bank/http-react
 ### 1. Envuelve tu app con `<HttpPlatformProvider>`
 
 ```tsx
-import { HttpPlatformProvider } from '@bank/http-react';
+import { HttpPlatformProvider } from '@bank-http/react';
 
 export function App() {
     return (
@@ -68,7 +68,7 @@ export function App() {
 `useApiClient()` te da el cliente HTTP puro (`get`, `post`, `put`, `delete`, `request`) **sin caché ni estado implícito** — ideal para repositorios hexagonales, hooks de dominio o stores externos:
 
 ```tsx
-import { isHttpError, useApiClient } from '@bank/http-react';
+import { isHttpError, useApiClient } from '@bank-http/react';
 
 export function useBankingApi() {
     const api = useApiClient();
@@ -122,7 +122,7 @@ export function useBankingApi() {
 Solo re-renderiza cuando el estado global cambia entre `false ↔ true`:
 
 ```tsx
-import { useHttpLoading } from '@bank/http-react';
+import { useHttpLoading } from '@bank-http/react';
 
 export function GlobalLoadingBar() {
     const isLoading = useHttpLoading();
@@ -145,7 +145,7 @@ export function GlobalLoadingBar() {
 Pasa una instancia creada con `createPlatformClient(...)` cuando quieras configurar interceptores, reintentos, mapeo de mensajes de negocio u observadores globales (o compartir el mismo cliente fuera de React, por ejemplo con Zustand):
 
 ```tsx
-import { HttpPlatformProvider, createPlatformClient } from '@bank/http-react';
+import { HttpPlatformProvider, createPlatformClient } from '@bank-http/react';
 
 const platformClient = createPlatformClient({
     baseUrl: 'http://localhost:3001/api',
@@ -210,7 +210,7 @@ Si quieres lecturas reactivas con deduplicación, caché compartida, cancelació
 Los objetos inline con valores equivalentes generan la misma clave determinista sin causar re-fetches innecesarios:
 
 ```tsx
-import { useResource } from '@bank/http-react';
+import { useResource } from '@bank-http/react';
 import { useState } from 'react';
 
 export function AccountDetail({ accountId }: { accountId: string }) {
@@ -258,7 +258,7 @@ export function AccountDetail({ accountId }: { accountId: string }) {
 ### Mutaciones reactivas (`useMutation`)
 
 ```tsx
-import { useMutation } from '@bank/http-react';
+import { useMutation } from '@bank-http/react';
 
 export function MovementForm({ onCreated }: { onCreated: (id: string) => void }) {
     const createMovement = useMutation({
@@ -317,7 +317,7 @@ function handleLogout() {
 Inyecta un `HttpTransport` en memoria — sin servidor ni mocks globales de `fetch`:
 
 ```tsx
-import { HttpPlatformProvider, useApiClient, useResource, type HttpTransport } from '@bank/http-react';
+import { HttpPlatformProvider, useApiClient, useResource, type HttpTransport } from '@bank-http/react';
 import { renderHook, waitFor } from '@testing-library/react';
 
 const mockTransport: HttpTransport = {
@@ -353,7 +353,7 @@ expect(result.current.data).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 | Paquete / Runtime       | Versión soportada                                  |
 | ----------------------- | -------------------------------------------------- |
 | `react`                 | `>= 18.0.0` (probado en React 19 con `StrictMode`) |
-| `@bank/http-core`       | Misma versión que este paquete (versionado fijo)   |
+| `@bank-http/core`       | Misma versión que este paquete (versionado fijo)   |
 | Node.js (SSR / tooling) | `>= 20.0.0`                                        |
 
 - Estrategia de versionamiento SemVer y deprecaciones: [ADR-003](https://github.com/gacc94/bank-http-platform/blob/main/docs/adr/003-versioning-and-evolution.md).

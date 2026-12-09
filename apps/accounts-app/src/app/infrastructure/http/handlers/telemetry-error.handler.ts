@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import type { HttpError } from '@bank/http-angular';
+import type { HttpError } from '@bank-http/angular';
 
 import { SimulationControls } from '../../../presentation/state/simulation-controls';
 

@@ -1,4 +1,4 @@
-import type { HttpTransport, RawResponse } from '@bank/http-react';
+import type { HttpTransport, RawResponse } from '@bank-http/react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 

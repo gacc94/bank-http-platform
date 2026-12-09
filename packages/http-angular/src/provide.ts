@@ -5,7 +5,7 @@ import {
     makeEnvironmentProviders,
     type EnvironmentProviders,
 } from '@angular/core';
-import { createPlatformClient, isPlatformClient, type HttpClientConfig, type PlatformClient } from '@bank/http-core';
+import { createPlatformClient, isPlatformClient, type HttpClientConfig, type PlatformClient } from '@bank-http/core';
 
 import { applyFeaturesToConfig, bindInterceptorToInjector, type HttpPlatformFeature } from './features';
 import { HTTP_PLATFORM_CLIENT } from './tokens';
@@ -13,7 +13,7 @@ import { HTTP_PLATFORM_CLIENT } from './tokens';
 export type HttpPlatformInput = HttpClientConfig | PlatformClient | (() => HttpClientConfig | PlatformClient);
 
 /**
- * Registers `@bank/http-angular` in an Angular application's environment providers
+ * Registers `@bank-http/angular` in an Angular application's environment providers
  * (`app.config.ts`), supporting declarative configuration, an existing `PlatformClient`,
  * or a DI-aware factory function.
  *

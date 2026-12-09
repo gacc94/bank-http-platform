@@ -1,5 +1,5 @@
 import { computed, DestroyRef, signal, type Injector, type Signal } from '@angular/core';
-import type { LoadingSnapshot } from '@bank/http-core';
+import type { LoadingSnapshot } from '@bank-http/core';
 
 import { injectPlatformClient, resolveFromInjector } from './tokens';
 

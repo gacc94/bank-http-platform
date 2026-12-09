@@ -2,7 +2,7 @@
     "name": "@bank/accounts-app",
     "version": "0.1.0",
     "private": true,
-    "description": "Consumer A (Angular 22 standalone + Signals): banking accounts list, reactive detail, and resilience simulator using @bank/http-angular.",
+    "description": "Consumer A (Angular 22 standalone + Signals): banking accounts list, reactive detail, and resilience simulator using @bank-http/angular.",
     "type": "module",
     "scripts": {
         "ng": "ng",
@@ -21,7 +21,7 @@
         "@angular/forms": "^22.3.0",
         "@angular/platform-browser": "^22.3.0",
         "@angular/router": "^22.3.0",
-        "@bank/http-angular": "workspace:*",
+        "@bank-http/angular": "workspace:*",
         "rxjs": "~7.8.0",
         "tslib": "^2.3.0"
     },

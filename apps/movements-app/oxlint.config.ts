@@ -4,8 +4,8 @@ import rootConfig from '../../oxlint.config.ts';
 
 const BASE_CONSUMER_PATTERNS = [
     {
-        group: ['@bank/http-core', '@bank/http-core/*'],
-        message: 'Consumer apps must import through @bank/http-react rather than @bank/http-core directly.',
+        group: ['@bank-http/core', '@bank-http/core/*'],
+        message: 'Consumer apps must import through @bank-http/react rather than @bank-http/core directly.',
     },
     {
         group: ['**/packages/*/src/**'],
@@ -53,6 +53,7 @@ export default defineConfig({
                                     'react-dom',
                                     'react-dom/*',
                                     '@bank/*',
+                                    '@bank-http/*',
                                     '**/application/**',
                                     '**/infrastructure/**',
                                     '**/presentation/**',
@@ -80,6 +81,7 @@ export default defineConfig({
                                     'react-dom',
                                     'react-dom/*',
                                     '@bank/*',
+                                    '@bank-http/*',
                                     '**/infrastructure/**',
                                     '**/presentation/**',
                                 ],

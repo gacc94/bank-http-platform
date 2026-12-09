@@ -160,7 +160,7 @@ export interface PlatformResourceOptions<TData = unknown> {
      *
      * Tip: when calling `PlatformClient.resource()` directly, pass a stable
      * module-level function reference so the memoized view is reused across calls
-     * (framework adapters like `@bank/http-react` stabilize inline functions automatically).
+     * (framework adapters like `@bank-http/react` stabilize inline functions automatically).
      */
     readonly parse?: (value: unknown) => TData;
 }
@@ -228,7 +228,7 @@ export interface PlatformClientOptions {
 
 // Branded with `Symbol.for` so `isPlatformClient()` stays safe across dual
 // ESM/CJS builds or independent adapter bundles.
-const PLATFORM_CLIENT_SYMBOL = Symbol.for('@bank/http-core.platform-client');
+const PLATFORM_CLIENT_SYMBOL = Symbol.for('@bank-http/core.platform-client');
 
 /**
  * Central orchestrator pairing an isolated `ApiClient` with an in-memory

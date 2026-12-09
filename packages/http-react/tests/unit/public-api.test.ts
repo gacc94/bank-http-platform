@@ -51,7 +51,7 @@ interface ExpectedReactPublicTypeContract {
     fnMutationBuilder: (...args: never[]) => unknown;
 }
 
-describe('@bank/http-react public API surface', () => {
+describe('@bank-http/react public API surface', () => {
     it('maintains a stable, collision-free v1 runtime export surface', () => {
         const exportedKeys = Object.keys(api).toSorted();
 

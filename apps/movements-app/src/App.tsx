@@ -1,4 +1,4 @@
-import { HttpPlatformProvider, useApiClient, usePlatformClient, type PlatformClient } from '@bank/http-react';
+import { HttpPlatformProvider, useApiClient, usePlatformClient, type PlatformClient } from '@bank-http/react';
 import { useMemo, useState } from 'react';
 
 import { createMovementsUseCases } from './application/use-cases';

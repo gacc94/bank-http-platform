@@ -1,8 +1,8 @@
-# @bank/http-angular
+# @bank-http/angular
 
 > **HTTP bancario idiomático para Angular 20+ en 2 pasos.** Standalone, DI funcional, Signals nativos y _zoneless_ sin pelearte con configuraciones repetitivas.
 
-Olvídate de reescribir interceptores, normalización de errores, timeouts y estados de carga en cada microfrontend. `@bank/http-angular` conecta tu app Angular con **`@bank/http-core`** usando `provideHttpPlatform(...)`, `injectApiClient()` y `injectHttpLoading()` — y convive **sin colisiones** con `@angular/common/http` si estás migrando de forma incremental.
+Olvídate de reescribir interceptores, normalización de errores, timeouts y estados de carga en cada microfrontend. `@bank-http/angular` conecta tu app Angular con **`@bank-http/core`** usando `provideHttpPlatform(...)`, `injectApiClient()` y `injectHttpLoading()` — y convive **sin colisiones** con `@angular/common/http` si estás migrando de forma incremental.
 
 ---
 
@@ -22,28 +22,28 @@ Olvídate de reescribir interceptores, normalización de errores, timeouts y est
 **pnpm**
 
 ```bash
-pnpm add @bank/http-angular
+pnpm add @bank-http/angular
 ```
 
 **npm**
 
 ```bash
-npm install @bank/http-angular
+npm install @bank-http/angular
 ```
 
 **yarn**
 
 ```bash
-yarn add @bank/http-angular
+yarn add @bank-http/angular
 ```
 
-> Si consumes desde un registro corporativo privado, configura el scope `@bank` en tu `.npmrc`:
+> Disponible en npmjs sin configuración adicional. Si consumes desde un registro corporativo privado, configura el scope `@bank-http` en tu `.npmrc`:
 >
 > ```ini
-> @bank:registry=https://registry.example.internal/npm/
+> @bank-http:registry=https://registry.example.internal/npm/
 > ```
 >
-> `@bank/http-core` se instala automáticamente como dependencia y `@angular/core >= 20.0.0` es `peerDependency`. Importa `HttpError` e `isHttpError` desde `@bank/http-angular` para evitar copias duplicadas.
+> `@bank-http/core` se instala automáticamente como dependencia y `@angular/core >= 20.0.0` es `peerDependency`. Importa `HttpError` e `isHttpError` desde `@bank-http/angular` para evitar copias duplicadas.
 
 ---
 
@@ -53,7 +53,7 @@ yarn add @bank/http-angular
 
 ```ts
 import { ApplicationConfig } from '@angular/core';
-import { provideHttpPlatform } from '@bank/http-angular';
+import { provideHttpPlatform } from '@bank-http/angular';
 
 export const appConfig: ApplicationConfig = {
     providers: [
@@ -70,7 +70,7 @@ export const appConfig: ApplicationConfig = {
 
 ```ts
 import { Service } from '@angular/core';
-import { injectApiClient, isHttpError } from '@bank/http-angular';
+import { injectApiClient, isHttpError } from '@bank-http/angular';
 
 @Service()
 export class BankingApiService {
@@ -126,7 +126,7 @@ Expone un `Signal<boolean>` que se actualiza automáticamente y se limpia solo e
 
 ```ts
 import { Component } from '@angular/core';
-import { injectHttpLoading } from '@bank/http-angular';
+import { injectHttpLoading } from '@bank-http/angular';
 
 @Component({
     selector: 'bank-shell',
@@ -159,7 +159,7 @@ import {
     withHttpErrorMapper,
     withHttpInterceptors,
     withHttpRetry,
-} from '@bank/http-angular';
+} from '@bank-http/angular';
 
 import { AuthService } from './auth.service';
 
@@ -232,7 +232,7 @@ Alineado al estilo declarativo de `httpResource` de Angular:
 
 ```ts
 import { Component, input, signal } from '@angular/core';
-import { injectResource } from '@bank/http-angular';
+import { injectResource } from '@bank-http/angular';
 
 @Component({
     selector: 'bank-account-detail',
@@ -272,7 +272,7 @@ export class AccountDetailComponent {
 ```ts
 import { Component, inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { injectMutation } from '@bank/http-angular';
+import { injectMutation } from '@bank-http/angular';
 
 @Component({
     selector: 'bank-movement-form',
@@ -326,7 +326,7 @@ Inyecta un `HttpTransport` en memoria — sin servidor ni mocks globales de `fet
 
 ```ts
 import { TestBed } from '@angular/core/testing';
-import { injectApiClient, injectResource, provideHttpPlatform, type HttpTransport } from '@bank/http-angular';
+import { injectApiClient, injectResource, provideHttpPlatform, type HttpTransport } from '@bank-http/angular';
 
 const mockTransport: HttpTransport = {
     send: async () => ({
@@ -360,7 +360,7 @@ expect(accounts.data()).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 | Paquete / Runtime       | Versión soportada                                |
 | ----------------------- | ------------------------------------------------ |
 | `@angular/core`         | `>= 20.0.0` (probado en Angular 22 _zoneless_)   |
-| `@bank/http-core`       | Misma versión que este paquete (versionado fijo) |
+| `@bank-http/core`       | Misma versión que este paquete (versionado fijo) |
 | Node.js (SSR / tooling) | `>= 20.0.0`                                      |
 
 - Estrategia de versionamiento SemVer y deprecaciones: [ADR-003](https://github.com/gacc94/bank-http-platform/blob/main/docs/adr/003-versioning-and-evolution.md).

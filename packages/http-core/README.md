@@ -1,14 +1,14 @@
-# @bank/http-core
+# @bank-http/core
 
 > **Consumo REST de grado bancario en 5 líneas.** Cero dependencias runtime, 100% agnóstico de frameworks y listo para producción en navegador, Web Workers y Node/SSR.
 
-Deja de reescribir `fetch`, timeouts, reintentos peligrosos y `try/catch` distintos en cada repositorio. `@bank/http-core` estandariza **peticiones tipadas, resiliencia, manejo de errores, validación de payloads y estados de carga** en una sola API limpia y predecible.
+Deja de reescribir `fetch`, timeouts, reintentos peligrosos y `try/catch` distintos en cada repositorio. `@bank-http/core` estandariza **peticiones tipadas, resiliencia, manejo de errores, validación de payloads y estados de carga** en una sola API limpia y predecible.
 
 | Si tu app usa...                                                    | Instala                                                                                                     |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Angular 20+** (standalone / Signals)                              | [`@bank/http-angular`](https://github.com/gacc94/bank-http-platform/tree/main/packages/http-angular#readme) |
-| **React 18 / 19** (Hooks / Concurrent)                              | [`@bank/http-react`](https://github.com/gacc94/bank-http-platform/tree/main/packages/http-react#readme)     |
-| **Vanilla TS, Vue, Web Components, Node/SSR** o tu propio adaptador | **`@bank/http-core`**                                                                                       |
+| **Angular 20+** (standalone / Signals)                              | [`@bank-http/angular`](https://github.com/gacc94/bank-http-platform/tree/main/packages/http-angular#readme) |
+| **React 18 / 19** (Hooks / Concurrent)                              | [`@bank-http/react`](https://github.com/gacc94/bank-http-platform/tree/main/packages/http-react#readme)     |
+| **Vanilla TS, Vue, Web Components, Node/SSR** o tu propio adaptador | **`@bank-http/core`**                                                                                       |
 
 ---
 
@@ -28,25 +28,25 @@ Deja de reescribir `fetch`, timeouts, reintentos peligrosos y `try/catch` distin
 **pnpm**
 
 ```bash
-pnpm add @bank/http-core
+pnpm add @bank-http/core
 ```
 
 **npm**
 
 ```bash
-npm install @bank/http-core
+npm install @bank-http/core
 ```
 
 **yarn**
 
 ```bash
-yarn add @bank/http-core
+yarn add @bank-http/core
 ```
 
-> Si consumes desde un registro corporativo privado, añade a tu `.npmrc`:
+> Disponible en npmjs sin configuración adicional. Si consumes desde un registro corporativo privado, añade a tu `.npmrc`:
 >
 > ```ini
-> @bank:registry=https://registry.example.internal/npm/
+> @bank-http:registry=https://registry.example.internal/npm/
 > ```
 
 ---
@@ -56,7 +56,7 @@ yarn add @bank/http-core
 ### 1. Crea tu cliente HTTP
 
 ```ts
-import { createApiClient } from '@bank/http-core';
+import { createApiClient } from '@bank-http/core';
 
 export const api = createApiClient({
     baseUrl: 'http://localhost:3001/api',
@@ -102,7 +102,7 @@ await api.delete<null>('/movements/mov-1');
 ### 3. Maneja cualquier error con un único contrato
 
 ```ts
-import { isHttpError } from '@bank/http-core';
+import { isHttpError } from '@bank-http/core';
 
 try {
     await api.post('/movements', payload);
@@ -129,7 +129,7 @@ try {
 ## Resiliencia, interceptores y telemetría (listo para producción)
 
 ```ts
-import { createApiClient, type HttpError } from '@bank/http-core';
+import { createApiClient, type HttpError } from '@bank-http/core';
 
 export const api = createApiClient({
     baseUrl: 'https://bff.bank.internal/api',
@@ -188,7 +188,7 @@ await api.post('/metrics', payload, { trackLoading: false });
 
 ## `createApiClient` vs `createPlatformClient` (¿cuál elegir?)
 
-`@bank/http-core` separa dos niveles para que nunca pagues complejidad que no necesitas:
+`@bank-http/core` separa dos niveles para que nunca pagues complejidad que no necesitas:
 
 | Fábrica                            | Qué te da                                                                                                | Cuándo usarla                                                                                                                        |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -198,7 +198,7 @@ await api.post('/metrics', payload, { trackLoading: false });
 ### Ejemplo rápido con `createPlatformClient` (opcional)
 
 ```ts
-import { createPlatformClient } from '@bank/http-core';
+import { createPlatformClient } from '@bank-http/core';
 
 const platform = createPlatformClient({ baseUrl: 'http://localhost:3001/api' });
 

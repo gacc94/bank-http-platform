@@ -11,8 +11,8 @@ El banco cuenta con múltiples equipos Frontend que trabajan con distintos frame
 
 Separar la plataforma en paquetes independientes dentro del monorepo siguiendo el patrón **Headless Core + Thin Adapters**:
 
-1. **`@bank/http-core`**: 0 dependencias de UI; concentra `ApiClient`, `HttpTransport`, interceptores, `HttpError`, `LoadingManager`, `Resource`, `Mutation` y `PlatformClient`. Expone reactividad agnóstica vía patrón **Observer Push/Pull** (`subscribe` + `getSnapshot` inmutable).
-2. **`@bank/http-angular`** y **`@bank/http-react`**: adaptadores delgados que dependen de `@bank/http-core` (`dependencies`) y declaran su framework en `peerDependencies`, traduciendo las primitivas del core a Angular Signals + DI (`DestroyRef`) y React Hooks (`useSyncExternalStore`).
+1. **`@bank-http/core`**: 0 dependencias de UI; concentra `ApiClient`, `HttpTransport`, interceptores, `HttpError`, `LoadingManager`, `Resource`, `Mutation` y `PlatformClient`. Expone reactividad agnóstica vía patrón **Observer Push/Pull** (`subscribe` + `getSnapshot` inmutable).
+2. **`@bank-http/angular`** y **`@bank-http/react`**: adaptadores delgados que dependen de `@bank-http/core` (`dependencies`) y declaran su framework en `peerDependencies`, traduciendo las primitivas del core a Angular Signals + DI (`DestroyRef`) y React Hooks (`useSyncExternalStore`).
 3. Las fronteras se validan automáticamente en CI con `no-restricted-imports` en `oxlint.config.ts`.
 
 ## Alternativas descartadas

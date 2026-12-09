@@ -7,7 +7,7 @@ import {
     type PlatformClient,
     type PlatformMutationConfig,
     type UnwrapHttpResponse,
-} from '@bank/http-core';
+} from '@bank-http/core';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { usePlatformClient } from './context';
@@ -22,7 +22,7 @@ const getServerSnapshot = <TData>(): MutationState<TData> => IDLE_MUTATION_STATE
 
 /**
  * Reactive React hook result returned by `useMutation()`.
- * Symmetrical with `@bank/http-angular`'s `HttpMutationRef`.
+ * Symmetrical with `@bank-http/angular`'s `HttpMutationRef`.
  */
 export interface HttpMutationResult<TVars, TData> {
     readonly state: MutationState<TData>;

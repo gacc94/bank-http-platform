@@ -6,7 +6,7 @@ import {
     withHttpInterceptors,
     withHttpRetry,
     type HttpClientConfig,
-} from '@bank/http-angular';
+} from '@bank-http/angular';
 
 import { AccountsRepository } from '../../domain/ports/accounts.repository';
 import { telemetryErrorHandler } from './handlers/telemetry-error.handler';

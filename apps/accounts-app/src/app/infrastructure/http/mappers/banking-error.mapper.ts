@@ -1,4 +1,4 @@
-import type { HttpError } from '@bank/http-angular';
+import type { HttpError } from '@bank-http/angular';
 
 /**
  * Translates technical HTTP status errors into domain-friendly Spanish banking

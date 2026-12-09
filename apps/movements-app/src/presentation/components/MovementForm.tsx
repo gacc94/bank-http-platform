@@ -1,4 +1,4 @@
-import { isHttpError, type HttpError } from '@bank/http-react';
+import { isHttpError, type HttpError } from '@bank-http/react';
 import { useState, type FormEvent } from 'react';
 
 import { formatMoney, type Movement, type MovementType } from '../../domain/models/movement.model';
