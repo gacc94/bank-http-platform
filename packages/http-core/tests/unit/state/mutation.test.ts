@@ -6,7 +6,9 @@ describe('Mutation', () => {
     it('starts in idle state', () => {
         const mutation = new Mutation<number, string>(async (n) => String(n));
 
-        expect(mutation.getSnapshot()).toEqual({
+        const snapshot = mutation.getSnapshot();
+
+        expect(snapshot).toEqual({
             status: 'idle',
             data: undefined,
             error: undefined,
@@ -17,15 +19,21 @@ describe('Mutation', () => {
         const onSuccess = vi.fn<(data: string, vars: number) => void>();
         const mutation = new Mutation<number, string>(async (n) => `mov-${n}`, { onSuccess });
         const statuses: string[] = [];
-
         mutation.subscribe(() => statuses.push(mutation.getSnapshot().status));
 
         const data = await mutation.mutateAsync(7);
 
-        expect(data).toBe('mov-7');
-        expect(statuses).toEqual(['loading', 'success']);
-        expect(mutation.getSnapshot().data).toBe('mov-7');
-        expect(onSuccess).toHaveBeenCalledWith('mov-7', 7);
+        expect({
+            data,
+            statuses,
+            snapshot: mutation.getSnapshot(),
+            onSuccessCalls: onSuccess.mock.calls,
+        }).toEqual({
+            data: 'mov-7',
+            statuses: ['loading', 'success'],
+            snapshot: { status: 'success', data: 'mov-7', error: undefined },
+            onSuccessCalls: [['mov-7', 7]],
+        });
     });
 
     it('transitions to error, invokes onError, and rejects on mutateAsync() failure', async () => {
@@ -37,14 +45,17 @@ describe('Mutation', () => {
         const onError = vi.fn<(err: HttpError, vars: number) => void>();
         const mutation = new Mutation<number, string>(() => Promise.reject(failure), { onError });
 
-        await expect(mutation.mutateAsync(0)).rejects.toBe(failure);
+        const thrown = await mutation.mutateAsync(0).catch((err: unknown) => err);
 
-        expect(mutation.getSnapshot()).toEqual({
-            status: 'error',
-            data: undefined,
-            error: failure,
+        expect({
+            thrown,
+            snapshot: mutation.getSnapshot(),
+            onErrorCalls: onError.mock.calls,
+        }).toEqual({
+            thrown: failure,
+            snapshot: { status: 'error', data: undefined, error: failure },
+            onErrorCalls: [[failure, 0]],
         });
-        expect(onError).toHaveBeenCalledWith(failure, 0);
     });
 
     it('captures errors in state without unhandled rejections when invoked via mutate()', async () => {
@@ -74,11 +85,9 @@ describe('Mutation', () => {
 
         const data = await mutation.mutateAsync('payload');
 
-        expect(data).toEqual({ id: 'mov-100' });
-        expect(mutation.getSnapshot()).toEqual({
-            status: 'success',
+        expect({ data, snapshot: mutation.getSnapshot() }).toEqual({
             data: { id: 'mov-100' },
-            error: undefined,
+            snapshot: { status: 'success', data: { id: 'mov-100' }, error: undefined },
         });
     });
 
@@ -94,8 +103,12 @@ describe('Mutation', () => {
             },
         });
 
-        await expect(mutation.mutateAsync('payload')).rejects.toBe(failure);
-        expect(mutation.getSnapshot().error).toBe(failure);
+        const thrown = await mutation.mutateAsync('payload').catch((err: unknown) => err);
+
+        expect({ thrown, snapshotError: mutation.getSnapshot().error }).toEqual({
+            thrown: failure,
+            snapshotError: failure,
+        });
     });
 
     it('preserves the original HttpError without unhandled rejection when async onError rejects', async () => {
@@ -111,8 +124,12 @@ describe('Mutation', () => {
             },
         });
 
-        await expect(mutation.mutateAsync('payload')).rejects.toBe(failure);
-        expect(mutation.getSnapshot().error).toBe(failure);
+        const thrown = await mutation.mutateAsync('payload').catch((err: unknown) => err);
+
+        expect({ thrown, snapshotError: mutation.getSnapshot().error }).toEqual({
+            thrown: failure,
+            snapshotError: failure,
+        });
     });
 
     it('reports onSuccess callback failures to onCallbackError while keeping success state', async () => {
@@ -127,9 +144,15 @@ describe('Mutation', () => {
 
         const data = await mutation.mutateAsync('transfer-1');
 
-        expect(data).toEqual({ id: 'mov-101' });
-        expect(mutation.getSnapshot().status).toBe('success');
-        expect(onCallbackError).toHaveBeenCalledWith(callbackFailure, 'onSuccess', 'transfer-1');
+        expect({
+            data,
+            status: mutation.getSnapshot().status,
+            callbackErrorCalls: onCallbackError.mock.calls,
+        }).toEqual({
+            data: { id: 'mov-101' },
+            status: 'success',
+            callbackErrorCalls: [[callbackFailure, 'onSuccess', 'transfer-1']],
+        });
     });
 
     it('reports onError callback failures to onCallbackError while preserving the original HttpError', async () => {
@@ -148,8 +171,15 @@ describe('Mutation', () => {
             onCallbackError,
         });
 
-        await expect(mutation.mutateAsync('transfer-2')).rejects.toBe(failure);
-        expect(onCallbackError).toHaveBeenCalledWith(callbackFailure, 'onError', 'transfer-2');
+        const thrown = await mutation.mutateAsync('transfer-2').catch((err: unknown) => err);
+
+        expect({
+            thrown,
+            callbackErrorCalls: onCallbackError.mock.calls,
+        }).toEqual({
+            thrown: failure,
+            callbackErrorCalls: [[callbackFailure, 'onError', 'transfer-2']],
+        });
     });
 
     it('isolates errors thrown by onCallbackError itself so the mutation outcome stays intact', async () => {
@@ -165,8 +195,10 @@ describe('Mutation', () => {
 
         const data = await mutation.mutateAsync('transfer-3');
 
-        expect(data).toEqual({ id: 'mov-102' });
-        expect(mutation.getSnapshot().status).toBe('success');
+        expect({ data, status: mutation.getSnapshot().status }).toEqual({
+            data: { id: 'mov-102' },
+            status: 'success',
+        });
     });
 
     it('ignores stale completion when reset() is called mid-flight', async () => {

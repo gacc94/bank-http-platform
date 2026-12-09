@@ -24,7 +24,7 @@ function strictBrowserFetch(this: unknown): Promise<Response> {
 }
 
 describe('FetchTransport', () => {
-    it('serializes JSON object bodies and sets Content-Type automatically', async () => {
+    it('serializes JSON object bodies, sets Content-Type, and parses the JSON response', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
             new Response(JSON.stringify({ id: 'mov-1' }), {
                 status: 201,
@@ -35,16 +35,22 @@ describe('FetchTransport', () => {
 
         const raw = await transport.send(createRequest({ method: 'POST', body: { amount: 250 } }));
 
-        expect(raw.status).toBe(201);
-        expect(raw.data).toEqual({ id: 'mov-1' });
-        expect(fetchMock).toHaveBeenCalledWith(
-            'http://bank.local/api/accounts',
-            expect.objectContaining({
-                method: 'POST',
-                body: '{"amount":250}',
-                headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
-            }),
-        );
+        expect({
+            status: raw.status,
+            data: raw.data,
+            fetchCall: fetchMock.mock.calls[0],
+        }).toEqual({
+            status: 201,
+            data: { id: 'mov-1' },
+            fetchCall: [
+                'http://bank.local/api/accounts',
+                expect.objectContaining({
+                    method: 'POST',
+                    body: '{"amount":250}',
+                    headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+                }),
+            ],
+        });
     });
 
     it('preserves caller-provided Content-Type header case-insensitively', async () => {
@@ -59,8 +65,7 @@ describe('FetchTransport', () => {
             }),
         );
 
-        const init = fetchMock.mock.calls[0]?.[1];
-        expect(init?.headers).toEqual({ 'content-type': 'application/merge-patch+json' });
+        expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({ 'content-type': 'application/merge-patch+json' });
     });
 
     it('passes FormData bodies directly without JSON serialization', async () => {
@@ -71,8 +76,7 @@ describe('FetchTransport', () => {
 
         await transport.send(createRequest({ method: 'POST', body: formData }));
 
-        const init = fetchMock.mock.calls[0]?.[1];
-        expect(init?.body).toBe(formData);
+        expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(formData);
     });
 
     it('returns null data for 204 No Content and empty response bodies', async () => {
@@ -81,8 +85,7 @@ describe('FetchTransport', () => {
 
         const raw = await transport.send(createRequest({ method: 'DELETE' }));
 
-        expect(raw.status).toBe(204);
-        expect(raw.data).toBeNull();
+        expect({ status: raw.status, data: raw.data }).toEqual({ status: 204, data: null });
     });
 
     it('returns plain text as string when response Content-Type is not JSON', async () => {
@@ -107,8 +110,11 @@ describe('FetchTransport', () => {
 
         const raw = await transport.send(createRequest());
 
-        expect(raw.ok).toBe(false);
-        expect(raw.data).toEqual({ detail: 'Account frozen' });
+        expect({ ok: raw.ok, status: raw.status, data: raw.data }).toEqual({
+            ok: false,
+            status: 422,
+            data: { detail: 'Account frozen' },
+        });
     });
 
     it('throws PARSE_ERROR when a JSON response body is malformed', async () => {
@@ -120,7 +126,9 @@ describe('FetchTransport', () => {
         );
         const transport = new FetchTransport(fetchMock);
 
-        await expect(transport.send(createRequest())).rejects.toMatchObject({
+        const promise = transport.send(createRequest());
+
+        await expect(promise).rejects.toMatchObject({
             code: 'PARSE_ERROR',
             status: 200,
             retryable: false,
@@ -145,12 +153,12 @@ describe('FetchTransport', () => {
         const controller = new AbortController();
         controller.abort();
 
-        await expect(transport.send(createRequest({ signal: controller.signal }))).rejects.toMatchObject({
-            code: 'ABORTED_ERROR',
-            retryable: false,
-        });
+        const error = await transport.send(createRequest({ signal: controller.signal })).catch((err: unknown) => err);
 
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'ABORTED_ERROR', retryable: false }),
+            fetchCalls: 0,
+        });
     });
 
     it('throws ABORTED_ERROR when external signal aborts an in-flight request', async () => {
@@ -185,7 +193,9 @@ describe('FetchTransport', () => {
         );
         const transport = new FetchTransport(fetchMock);
 
-        await expect(transport.send(createRequest({ timeoutMs: 15 }))).rejects.toMatchObject({
+        const promise = transport.send(createRequest({ timeoutMs: 15 }));
+
+        await expect(promise).rejects.toMatchObject({
             code: 'TIMEOUT_ERROR',
             retryable: true,
         });
@@ -197,33 +207,37 @@ describe('FetchTransport', () => {
         const circular: Record<string, unknown> = {};
         circular.self = circular;
 
-        await expect(transport.send(createRequest({ method: 'POST', body: circular }))).rejects.toMatchObject({
-            code: 'UNKNOWN_ERROR',
-            retryable: false,
-        });
+        const error = await transport
+            .send(createRequest({ method: 'POST', body: circular }))
+            .catch((err: unknown) => err);
 
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'UNKNOWN_ERROR', retryable: false }),
+            fetchCalls: 0,
+        });
     });
 
     it('throws non-retryable UNKNOWN_ERROR without calling fetch when JSON.stringify returns undefined', async () => {
         const fetchMock = vi.fn<typeof fetch>();
         const transport = new FetchTransport(fetchMock);
 
-        await expect(transport.send(createRequest({ method: 'POST', body: Symbol('non-json') }))).rejects.toMatchObject(
-            {
-                code: 'UNKNOWN_ERROR',
-                retryable: false,
-            },
-        );
+        const error = await transport
+            .send(createRequest({ method: 'POST', body: Symbol('non-json') }))
+            .catch((err: unknown) => err);
 
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'UNKNOWN_ERROR', retryable: false }),
+            fetchCalls: 0,
+        });
     });
 
     it('throws retryable NETWORK_ERROR when fetch rejects with a network failure', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'));
         const transport = new FetchTransport(fetchMock);
 
-        await expect(transport.send(createRequest())).rejects.toMatchObject({
+        const promise = transport.send(createRequest());
+
+        await expect(promise).rejects.toMatchObject({
             code: 'NETWORK_ERROR',
             retryable: true,
         });
@@ -231,9 +245,9 @@ describe('FetchTransport', () => {
 
     it('invokes fetch without binding FetchTransport as `this` (prevents browser Illegal invocation)', async () => {
         const transport = new FetchTransport(strictBrowserFetch as typeof fetch);
+
         const result = await transport.send(createRequest());
 
-        expect(result.ok).toBe(true);
-        expect(result.data).toEqual({ ok: true });
+        expect({ ok: result.ok, data: result.data }).toEqual({ ok: true, data: { ok: true } });
     });
 });

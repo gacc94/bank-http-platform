@@ -1,18 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { HttpError, executeWithRetry, isIdempotentMethod } from '../../../src/index';
+import { HttpError, executeWithRetry, isIdempotentMethod, type HttpMethod } from '../../../src/index';
 
 describe('isIdempotentMethod', () => {
-    it('returns true for GET, PUT, and DELETE', () => {
-        expect(isIdempotentMethod('GET')).toBe(true);
-        expect(isIdempotentMethod('PUT')).toBe(true);
-        expect(isIdempotentMethod('DELETE')).toBe(true);
+    it.each<HttpMethod>(['GET', 'PUT', 'DELETE'])('returns true for idempotent method %s', (method) => {
+        const result = isIdempotentMethod(method);
+
+        expect(result).toBe(true);
     });
 
-    it('returns false for POST', () => {
-        expect(isIdempotentMethod('POST')).toBe(false);
+    it('returns false for non-idempotent POST method', () => {
+        const result = isIdempotentMethod('POST');
+
+        expect(result).toBe(false);
     });
 });
+
+const unavailableOperation = async (): Promise<never> => {
+    throw new HttpError({
+        code: 'HTTP_SERVER_ERROR',
+        status: 503,
+        message: 'Unavailable',
+        retryable: true,
+    });
+};
+
+const slowTimeoutOperation = async (): Promise<never> => {
+    throw new HttpError({
+        code: 'TIMEOUT_ERROR',
+        message: 'Slow',
+        retryable: true,
+    });
+};
 
 describe('executeWithRetry', () => {
     it('executes the operation once when no retry config is provided', async () => {
@@ -20,201 +39,193 @@ describe('executeWithRetry', () => {
 
         const result = await executeWithRetry(op, 'GET');
 
-        expect(result).toBe('ok');
-        expect(op).toHaveBeenCalledTimes(1);
+        expect({ result, calls: op.mock.calls.length }).toEqual({ result: 'ok', calls: 1 });
     });
 
     it('retries retryable errors for idempotent methods up to maxAttempts', async () => {
         let calls = 0;
-        const result = await executeWithRetry(
-            async () => {
-                calls += 1;
-                if (calls < 3) {
-                    throw new HttpError({
-                        code: 'TIMEOUT_ERROR',
-                        message: 'Timeout',
-                        retryable: true,
-                    });
-                }
-                return 'recovered';
-            },
-            'GET',
-            { maxAttempts: 2, baseDelayMs: 0 },
-        );
+        const operation = async () => {
+            calls += 1;
+            if (calls < 3) {
+                throw new HttpError({
+                    code: 'TIMEOUT_ERROR',
+                    message: 'Timeout',
+                    retryable: true,
+                });
+            }
+            return 'recovered';
+        };
 
-        expect(result).toBe('recovered');
-        expect(calls).toBe(3);
+        const result = await executeWithRetry(operation, 'GET', { maxAttempts: 2, baseDelayMs: 0 });
+
+        expect({ result, calls }).toEqual({ result: 'recovered', calls: 3 });
     });
 
     it('stops retrying and throws once maxAttempts are exhausted', async () => {
         let calls = 0;
+        const failingOperation = async () => {
+            calls += 1;
+            throw new HttpError({
+                code: 'NETWORK_ERROR',
+                message: 'Offline',
+                retryable: true,
+            });
+        };
 
-        await expect(
-            executeWithRetry(
-                async () => {
-                    calls += 1;
-                    throw new HttpError({
-                        code: 'NETWORK_ERROR',
-                        message: 'Offline',
-                        retryable: true,
-                    });
-                },
-                'PUT',
-                { maxAttempts: 2, baseDelayMs: 0 },
-            ),
-        ).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+        const error = await executeWithRetry(failingOperation, 'PUT', { maxAttempts: 2, baseDelayMs: 0 }).catch(
+            (err: unknown) => err,
+        );
 
-        expect(calls).toBe(3);
+        expect({ error, calls }).toEqual({
+            error: expect.objectContaining({ code: 'NETWORK_ERROR' }),
+            calls: 3,
+        });
     });
 
     it('never retries POST by default even on transient errors', async () => {
         let calls = 0;
+        const failingPost = async () => {
+            calls += 1;
+            throw new HttpError({
+                code: 'TIMEOUT_ERROR',
+                message: 'Timeout',
+                retryable: true,
+            });
+        };
 
-        await expect(
-            executeWithRetry(
-                async () => {
-                    calls += 1;
-                    throw new HttpError({
-                        code: 'TIMEOUT_ERROR',
-                        message: 'Timeout',
-                        retryable: true,
-                    });
-                },
-                'POST',
-                { maxAttempts: 3, baseDelayMs: 0 },
-            ),
-        ).rejects.toMatchObject({ code: 'TIMEOUT_ERROR' });
+        const error = await executeWithRetry(failingPost, 'POST', { maxAttempts: 3, baseDelayMs: 0 }).catch(
+            (err: unknown) => err,
+        );
 
-        expect(calls).toBe(1);
+        expect({ error, calls }).toEqual({
+            error: expect.objectContaining({ code: 'TIMEOUT_ERROR' }),
+            calls: 1,
+        });
     });
 
     it('retries POST only when retryOnNonIdempotent is explicitly enabled', async () => {
         let calls = 0;
-        const result = await executeWithRetry(
-            async () => {
-                calls += 1;
-                if (calls === 1) {
-                    throw new HttpError({
-                        code: 'NETWORK_ERROR',
-                        message: 'Flaky connection',
-                        retryable: true,
-                    });
-                }
-                return 'created';
-            },
-            'POST',
-            { maxAttempts: 2, baseDelayMs: 0, retryOnNonIdempotent: true },
-        );
+        const flakyPost = async () => {
+            calls += 1;
+            if (calls === 1) {
+                throw new HttpError({
+                    code: 'NETWORK_ERROR',
+                    message: 'Flaky connection',
+                    retryable: true,
+                });
+            }
+            return 'created';
+        };
 
-        expect(result).toBe('created');
-        expect(calls).toBe(2);
+        const result = await executeWithRetry(flakyPost, 'POST', {
+            maxAttempts: 2,
+            baseDelayMs: 0,
+            retryOnNonIdempotent: true,
+        });
+
+        expect({ result, calls }).toEqual({ result: 'created', calls: 2 });
     });
 
     it('never retries non-retryable client errors such as HTTP 400', async () => {
         let calls = 0;
+        const clientErrorOperation = async () => {
+            calls += 1;
+            throw new HttpError({
+                code: 'HTTP_CLIENT_ERROR',
+                status: 400,
+                message: 'Bad request',
+                retryable: false,
+            });
+        };
 
-        await expect(
-            executeWithRetry(
-                async () => {
-                    calls += 1;
-                    throw new HttpError({
-                        code: 'HTTP_CLIENT_ERROR',
-                        status: 400,
-                        message: 'Bad request',
-                        retryable: false,
-                    });
-                },
-                'GET',
-                { maxAttempts: 3, baseDelayMs: 0 },
-            ),
-        ).rejects.toMatchObject({ code: 'HTTP_CLIENT_ERROR', status: 400 });
+        const error = await executeWithRetry(clientErrorOperation, 'GET', { maxAttempts: 3, baseDelayMs: 0 }).catch(
+            (err: unknown) => err,
+        );
 
-        expect(calls).toBe(1);
+        expect({ error, calls }).toEqual({
+            error: expect.objectContaining({ code: 'HTTP_CLIENT_ERROR', status: 400 }),
+            calls: 1,
+        });
     });
 
     it('never retries ABORTED_ERROR even when a custom shouldRetry returns true', async () => {
         let calls = 0;
+        const abortedOperation = async () => {
+            calls += 1;
+            throw new HttpError({
+                code: 'ABORTED_ERROR',
+                message: 'Cancelled',
+                retryable: false,
+            });
+        };
 
-        await expect(
-            executeWithRetry(
-                async () => {
-                    calls += 1;
-                    throw new HttpError({
-                        code: 'ABORTED_ERROR',
-                        message: 'Cancelled',
-                        retryable: false,
-                    });
-                },
-                'GET',
-                { maxAttempts: 3, baseDelayMs: 0, shouldRetry: () => true },
-            ),
-        ).rejects.toMatchObject({ code: 'ABORTED_ERROR' });
+        const error = await executeWithRetry(abortedOperation, 'GET', {
+            maxAttempts: 3,
+            baseDelayMs: 0,
+            shouldRetry: () => true,
+        }).catch((err: unknown) => err);
 
-        expect(calls).toBe(1);
+        expect({ error, calls }).toEqual({
+            error: expect.objectContaining({ code: 'ABORTED_ERROR' }),
+            calls: 1,
+        });
     });
 
-    it('honors a custom shouldRetry predicate with attempt number', async () => {
+    it('honors a custom shouldRetry predicate with error and attempt number', async () => {
         const shouldRetry = vi.fn<(error: HttpError, attempt: number) => boolean>(() => false);
 
-        await expect(
-            executeWithRetry(
-                async () => {
-                    throw new HttpError({
-                        code: 'HTTP_SERVER_ERROR',
-                        status: 503,
-                        message: 'Unavailable',
-                        retryable: true,
-                    });
-                },
-                'GET',
-                { maxAttempts: 2, baseDelayMs: 0, shouldRetry },
-            ),
-        ).rejects.toMatchObject({ status: 503 });
+        const error = await executeWithRetry(unavailableOperation, 'GET', {
+            maxAttempts: 2,
+            baseDelayMs: 0,
+            shouldRetry,
+        }).catch((err: unknown) => err);
 
-        expect(shouldRetry).toHaveBeenCalledTimes(1);
-        expect(shouldRetry).toHaveBeenCalledWith(expect.any(HttpError), 0);
+        expect({
+            error,
+            shouldRetryCalls: shouldRetry.mock.calls,
+        }).toEqual({
+            error: expect.objectContaining({ status: 503 }),
+            shouldRetryCalls: [[expect.any(HttpError), 0]],
+        });
     });
 
-    it('rejects immediately when signal is already aborted before backoff wait', async () => {
+    it('rejects immediately with ABORTED_ERROR when signal is already aborted before backoff wait', async () => {
         const controller = new AbortController();
         controller.abort();
 
-        await expect(
-            executeWithRetry(
-                async () => {
-                    throw new HttpError({
-                        code: 'TIMEOUT_ERROR',
-                        message: 'Slow',
-                        retryable: true,
-                    });
-                },
-                'GET',
-                { maxAttempts: 2, baseDelayMs: 5_000 },
-                controller.signal,
-            ),
-        ).rejects.toMatchObject({ code: 'ABORTED_ERROR' });
-    });
-
-    it('aborts promptly when signal fires during backoff sleep', async () => {
-        const controller = new AbortController();
-        let calls = 0;
-
         const promise = executeWithRetry(
-            async () => {
-                calls += 1;
-                setTimeout(() => controller.abort(), 5);
-                throw new HttpError({
-                    code: 'TIMEOUT_ERROR',
-                    message: 'Slow',
-                    retryable: true,
-                });
-            },
+            slowTimeoutOperation,
             'GET',
             { maxAttempts: 2, baseDelayMs: 5_000 },
             controller.signal,
         );
 
         await expect(promise).rejects.toMatchObject({ code: 'ABORTED_ERROR' });
-        expect(calls).toBe(1);
+    });
+
+    it('aborts promptly without retrying when signal fires during backoff sleep', async () => {
+        const controller = new AbortController();
+        let calls = 0;
+        const slowOperation = async () => {
+            calls += 1;
+            setTimeout(() => controller.abort(), 5);
+            throw new HttpError({
+                code: 'TIMEOUT_ERROR',
+                message: 'Slow',
+                retryable: true,
+            });
+        };
+
+        const error = await executeWithRetry(
+            slowOperation,
+            'GET',
+            { maxAttempts: 2, baseDelayMs: 5_000 },
+            controller.signal,
+        ).catch((err: unknown) => err);
+
+        expect({ error, calls }).toEqual({
+            error: expect.objectContaining({ code: 'ABORTED_ERROR' }),
+            calls: 1,
+        });
     });
 });

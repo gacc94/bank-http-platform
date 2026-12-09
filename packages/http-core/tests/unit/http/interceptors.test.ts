@@ -32,8 +32,10 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
 
         const res = await runInterceptorPipeline([], createRequest(), terminal);
 
-        expect(res.data).toBe('direct');
-        expect(terminal).toHaveBeenCalledTimes(1);
+        expect({ data: res.data, terminalCalls: terminal.mock.calls.length }).toEqual({
+            data: 'direct',
+            terminalCalls: 1,
+        });
     });
 
     it('executes interceptors in onion order (before -> terminal -> after)', async () => {
@@ -69,7 +71,6 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
                     headers: { ...req.headers, Authorization: 'Bearer token-123' },
                 }),
         ]);
-
         const terminal = vi
             .fn<(req: NormalizedRequest) => Promise<HttpResponse<unknown>>>()
             .mockResolvedValue(createOkResponse());
@@ -86,7 +87,6 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
     it('removes a dynamically registered interceptor idempotently when unsubscribed', async () => {
         const manager = new InterceptorManager();
         const spy = vi.fn<(req: NormalizedRequest) => void>();
-
         const remove = manager.use((req, next) => {
             spy(req);
             return next(req);
@@ -94,7 +94,6 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
 
         remove();
         remove();
-
         await runInterceptorPipeline(manager.snapshot(), createRequest(), async () => createOkResponse());
 
         expect(spy).not.toHaveBeenCalled();
@@ -127,7 +126,9 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
             return createOkResponse({ auth: req.headers.Authorization });
         });
 
-        expect(attempts).toBe(2);
-        expect(res.data).toEqual({ auth: 'Bearer refreshed' });
+        expect({ attempts, data: res.data }).toEqual({
+            attempts: 2,
+            data: { auth: 'Bearer refreshed' },
+        });
     });
 });

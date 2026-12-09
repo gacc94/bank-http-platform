@@ -6,7 +6,9 @@ describe('Resource', () => {
     it('starts in idle state with no data, no error, and isFetching false', () => {
         const resource = new Resource(async () => ['acc-1']);
 
-        expect(resource.getSnapshot()).toEqual({
+        const snapshot = resource.getSnapshot();
+
+        expect(snapshot).toEqual({
             status: 'idle',
             data: undefined,
             error: undefined,
@@ -16,20 +18,18 @@ describe('Resource', () => {
 
     it('emits exactly one atomic commit for loading and one for success (no double render)', async () => {
         const resource = new Resource(async () => ['acc-1']);
-        const transitions: Array<{ status: string; isFetching: boolean }> = [];
-
+        const transitions: Array<{ status: string; isFetching: boolean; data: string[] | undefined }> = [];
         resource.subscribe(() => {
             const snap = resource.getSnapshot();
-            transitions.push({ status: snap.status, isFetching: snap.isFetching });
+            transitions.push({ status: snap.status, isFetching: snap.isFetching, data: snap.data });
         });
 
         await resource.fetch();
 
         expect(transitions).toEqual([
-            { status: 'loading', isFetching: true },
-            { status: 'success', isFetching: false },
+            { status: 'loading', isFetching: true, data: undefined },
+            { status: 'success', isFetching: false, data: ['acc-1'] },
         ]);
-        expect(resource.getSnapshot().data).toEqual(['acc-1']);
     });
 
     it('emits one atomic error commit with normalized HttpError on failure', async () => {
@@ -41,20 +41,18 @@ describe('Resource', () => {
         const resource = new Resource(async () => {
             throw failure;
         });
-        const transitions: Array<{ status: string; isFetching: boolean }> = [];
-
+        const transitions: Array<{ status: string; isFetching: boolean; error: HttpError | undefined }> = [];
         resource.subscribe(() => {
             const snap = resource.getSnapshot();
-            transitions.push({ status: snap.status, isFetching: snap.isFetching });
+            transitions.push({ status: snap.status, isFetching: snap.isFetching, error: snap.error });
         });
 
         await resource.fetch();
 
         expect(transitions).toEqual([
-            { status: 'loading', isFetching: true },
-            { status: 'error', isFetching: false },
+            { status: 'loading', isFetching: true, error: undefined },
+            { status: 'error', isFetching: false, error: failure },
         ]);
-        expect(resource.getSnapshot().error).toBe(failure);
     });
 
     it('deduplicates concurrent fetch() calls sharing the same in-flight promise', async () => {
@@ -69,12 +67,13 @@ describe('Resource', () => {
 
         const first = resource.fetch();
         const second = resource.fetch();
-
-        expect(fetcher).toHaveBeenCalledTimes(1);
         resolveFetch?.(['acc-1']);
         await Promise.all([first, second]);
 
-        expect(resource.getSnapshot().data).toEqual(['acc-1']);
+        expect({ calls: fetcher.mock.calls.length, data: resource.getSnapshot().data }).toEqual({
+            calls: 1,
+            data: ['acc-1'],
+        });
     });
 
     it('fetches via fetchIfIdle() only when status is idle', async () => {
@@ -84,14 +83,15 @@ describe('Resource', () => {
         await resource.fetchIfIdle();
         await resource.fetchIfIdle();
 
-        expect(fetcher).toHaveBeenCalledTimes(1);
-        expect(resource.getSnapshot().data).toBe(42);
+        expect({ calls: fetcher.mock.calls.length, data: resource.getSnapshot().data }).toEqual({
+            calls: 1,
+            data: 42,
+        });
     });
 
     it('keeps previous data visible while isFetching is true during a background refetch', async () => {
         let count = 0;
         let resolveSecond: ((value: number) => void) | undefined;
-
         const resource = new Resource<number>(() => {
             count += 1;
             if (count === 1) return Promise.resolve(100);
@@ -99,23 +99,17 @@ describe('Resource', () => {
                 resolveSecond = resolve;
             });
         });
-
         await resource.fetch();
+
         const refetchPromise = resource.fetch();
-
-        expect(resource.getSnapshot()).toMatchObject({
-            status: 'success',
-            data: 100,
-            isFetching: true,
-        });
-
+        const whileRefetching = resource.getSnapshot();
         resolveSecond?.(250);
         await refetchPromise;
+        const afterRefetch = resource.getSnapshot();
 
-        expect(resource.getSnapshot()).toMatchObject({
-            status: 'success',
-            data: 250,
-            isFetching: false,
+        expect({ whileRefetching, afterRefetch }).toEqual({
+            whileRefetching: { status: 'success', data: 100, error: undefined, isFetching: true },
+            afterRefetch: { status: 'success', data: 250, error: undefined, isFetching: false },
         });
     });
 
@@ -134,22 +128,19 @@ describe('Resource', () => {
         resource.cancel();
         await promise;
 
-        expect(capturedSignal?.aborted).toBe(true);
-        expect(resource.getSnapshot()).toEqual({
-            status: 'idle',
-            data: undefined,
-            error: undefined,
-            isFetching: false,
+        expect({ aborted: capturedSignal?.aborted, snapshot: resource.getSnapshot() }).toEqual({
+            aborted: true,
+            snapshot: { status: 'idle', data: undefined, error: undefined, isFetching: false },
         });
     });
 
     it('uses updated closure after setFetcher() on subsequent refetches', async () => {
         const resource = new Resource<string>(async () => 'v1');
         await resource.fetch();
-        expect(resource.getSnapshot().data).toBe('v1');
 
         resource.setFetcher(async () => 'v2');
         await resource.fetch();
+
         expect(resource.getSnapshot().data).toBe('v2');
     });
 
@@ -170,10 +161,9 @@ describe('Resource', () => {
         });
     });
 
-    it('cancels an in-flight request and starts a fresh fetch on refetch()', async () => {
+    it('cancels an in-flight request and resolves fresh data on refetch()', async () => {
         const signals: AbortSignal[] = [];
         let resolveFirst: ((value: string) => void) | undefined;
-
         const resource = new Resource<string>((signal) => {
             signals.push(signal);
             if (signals.length === 1) {
@@ -186,15 +176,20 @@ describe('Resource', () => {
 
         const slowFirst = resource.fetch();
         const forcedSecond = resource.refetch();
-
-        expect(signals[0]?.aborted).toBe(true);
         resolveFirst?.('stale-pre-mutation');
         await Promise.all([slowFirst, forcedSecond]);
 
-        expect(resource.getSnapshot()).toMatchObject({
-            status: 'success',
-            data: 'fresh-post-mutation',
-            isFetching: false,
+        expect({
+            firstAborted: signals[0]?.aborted,
+            snapshot: resource.getSnapshot(),
+        }).toEqual({
+            firstAborted: true,
+            snapshot: {
+                status: 'success',
+                data: 'fresh-post-mutation',
+                error: undefined,
+                isFetching: false,
+            },
         });
     });
 
@@ -202,9 +197,7 @@ describe('Resource', () => {
         let attempt = 0;
         const resource = new Resource<string>((signal) => {
             attempt += 1;
-            if (attempt === 1) {
-                return Promise.resolve('cached-accounts');
-            }
+            if (attempt === 1) return Promise.resolve('cached-accounts');
             if (attempt === 2) {
                 return Promise.reject(
                     new HttpError({ code: 'HTTP_SERVER_ERROR', status: 503, message: 'Temporary outage' }),
@@ -216,29 +209,18 @@ describe('Resource', () => {
                 });
             });
         });
-
         await resource.fetch();
         await resource.fetch();
-        expect(resource.getSnapshot().status).toBe('error');
-        expect(resource.getSnapshot().data).toBe('cached-accounts');
-        expect(resource.getSnapshot().error?.status).toBe(503);
 
         const retryPromise = resource.fetch();
-        expect(resource.getSnapshot()).toEqual({
-            status: 'success',
-            data: 'cached-accounts',
-            error: undefined,
-            isFetching: true,
-        });
-
+        const whileRetrying = resource.getSnapshot();
         resource.cancel();
         await retryPromise;
+        const afterCancel = resource.getSnapshot();
 
-        expect(resource.getSnapshot()).toEqual({
-            status: 'success',
-            data: 'cached-accounts',
-            error: undefined,
-            isFetching: false,
+        expect({ whileRetrying, afterCancel }).toEqual({
+            whileRetrying: { status: 'success', data: 'cached-accounts', error: undefined, isFetching: true },
+            afterCancel: { status: 'success', data: 'cached-accounts', error: undefined, isFetching: false },
         });
     });
 

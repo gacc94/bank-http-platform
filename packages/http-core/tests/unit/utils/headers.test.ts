@@ -4,10 +4,10 @@ import { getHeaderCaseInsensitive, hasHeaderCaseInsensitive, mergeHeaders } from
 
 describe('mergeHeaders', () => {
     it('overrides earlier headers case-insensitively without keeping duplicate keys', () => {
-        const merged = mergeHeaders(
-            { Accept: 'application/json', Authorization: 'Bearer old' },
-            { authorization: 'Bearer new', 'x-channel': 'mobile' },
-        );
+        const baseHeaders = { Accept: 'application/json', Authorization: 'Bearer old' };
+        const overrides = { authorization: 'Bearer new', 'x-channel': 'mobile' };
+
+        const merged = mergeHeaders(baseHeaders, overrides);
 
         expect(merged).toEqual({
             Accept: 'application/json',
@@ -17,36 +17,62 @@ describe('mergeHeaders', () => {
     });
 
     it('ignores undefined header maps safely', () => {
-        const merged = mergeHeaders(undefined, { Accept: 'application/json' }, undefined);
+        const headers = { Accept: 'application/json' };
+
+        const merged = mergeHeaders(undefined, headers, undefined);
 
         expect(merged).toEqual({ Accept: 'application/json' });
     });
 
-    it('preserves special keys like __proto__ without prototype pollution', () => {
+    it('preserves special keys like __proto__ as own properties without prototype pollution', () => {
         const input = Object.create(null) as Record<string, string>;
         input['__proto__'] = 'custom-value';
 
         const merged = mergeHeaders(input);
 
-        expect(Object.hasOwn(merged, '__proto__')).toBe(true);
-        expect(merged['__proto__']).toBe('custom-value');
+        expect({
+            hasOwnProto: Object.hasOwn(merged, '__proto__'),
+            value: merged['__proto__'],
+        }).toEqual({
+            hasOwnProto: true,
+            value: 'custom-value',
+        });
     });
 });
 
 describe('hasHeaderCaseInsensitive', () => {
-    it('matches header names regardless of capitalization', () => {
-        expect(hasHeaderCaseInsensitive({ 'Content-Type': 'application/json' }, 'content-type')).toBe(true);
-        expect(hasHeaderCaseInsensitive({ authorization: 'Bearer x' }, 'Authorization')).toBe(true);
+    it.each([
+        [{ 'Content-Type': 'application/json' }, 'content-type'],
+        [{ authorization: 'Bearer x' }, 'Authorization'],
+    ])('matches header %o case-insensitively against %s', (headers, name) => {
+        const found = hasHeaderCaseInsensitive(headers, name);
+
+        expect(found).toBe(true);
     });
 
     it('returns false when the header is absent', () => {
-        expect(hasHeaderCaseInsensitive({ Accept: 'application/json' }, 'Content-Type')).toBe(false);
+        const headers = { Accept: 'application/json' };
+
+        const found = hasHeaderCaseInsensitive(headers, 'Content-Type');
+
+        expect(found).toBe(false);
     });
 });
 
 describe('getHeaderCaseInsensitive', () => {
-    it('reads header values regardless of capitalization and returns undefined when absent', () => {
-        expect(getHeaderCaseInsensitive({ 'X-Correlation-Id': 'corr-1' }, 'x-correlation-id')).toBe('corr-1');
-        expect(getHeaderCaseInsensitive({ Accept: 'application/json' }, 'x-correlation-id')).toBeUndefined();
+    it('reads header values regardless of capitalization', () => {
+        const headers = { 'X-Correlation-Id': 'corr-1' };
+
+        const value = getHeaderCaseInsensitive(headers, 'x-correlation-id');
+
+        expect(value).toBe('corr-1');
+    });
+
+    it('returns undefined when the requested header is absent', () => {
+        const headers = { Accept: 'application/json' };
+
+        const value = getHeaderCaseInsensitive(headers, 'x-correlation-id');
+
+        expect(value).toBeUndefined();
     });
 });

@@ -67,7 +67,7 @@ describe('createApiClient', () => {
         );
     });
 
-    it('applies custom errorMapper and notifies global onError hook on failure', async () => {
+    it('applies custom errorMapper and notifies global onError hook with the mapped HttpError', async () => {
         const onError = vi.fn<(error: HttpError) => void>();
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
@@ -89,13 +89,20 @@ describe('createApiClient', () => {
             onError,
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
-            code: 'HTTP_SERVER_ERROR',
-            message: 'Servicio temporalmente no disponible',
-        });
+        const error = await client.get('/accounts').catch((err: unknown) => err);
 
-        expect(onError).toHaveBeenCalledTimes(1);
-        expect(onError.mock.calls[0]?.[0]?.message).toBe('Servicio temporalmente no disponible');
+        expect({
+            error,
+            onErrorCalls: onError.mock.calls.length,
+            observedMessage: onError.mock.calls[0]?.[0]?.message,
+        }).toEqual({
+            error: expect.objectContaining({
+                code: 'HTTP_SERVER_ERROR',
+                message: 'Servicio temporalmente no disponible',
+            }),
+            onErrorCalls: 1,
+            observedMessage: 'Servicio temporalmente no disponible',
+        });
     });
 
     it('does not invoke global onError hook when a request is intentionally aborted', async () => {
@@ -114,10 +121,12 @@ describe('createApiClient', () => {
             onError,
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
-            code: 'ABORTED_ERROR',
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({ error, onErrorCalls: onError.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'ABORTED_ERROR' }),
+            onErrorCalls: 0,
         });
-        expect(onError).not.toHaveBeenCalled();
     });
 
     it('falls back to the normalized HttpError and still notifies onError when errorMapper throws', async () => {
@@ -138,12 +147,16 @@ describe('createApiClient', () => {
             onError,
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
-            code: 'HTTP_SERVER_ERROR',
-            status: 500,
-            message: 'Original failure',
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({ error, onErrorCalls: onError.mock.calls.length }).toEqual({
+            error: expect.objectContaining({
+                code: 'HTTP_SERVER_ERROR',
+                status: 500,
+                message: 'Original failure',
+            }),
+            onErrorCalls: 1,
         });
-        expect(onError).toHaveBeenCalledTimes(1);
     });
 
     it('rethrows the original HttpError even when the global onError observer throws', async () => {
@@ -162,7 +175,9 @@ describe('createApiClient', () => {
             },
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
+        const promise = client.get('/accounts');
+
+        await expect(promise).rejects.toMatchObject({
             code: 'HTTP_SERVER_ERROR',
             status: 503,
             message: 'Upstream unavailable',
@@ -186,14 +201,16 @@ describe('createApiClient', () => {
             },
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
+        const promise = client.get('/accounts');
+
+        await expect(promise).rejects.toMatchObject({
             code: 'HTTP_SERVER_ERROR',
             status: 503,
             message: 'Upstream unavailable',
         });
     });
 
-    it('normalizes correlationIdFactory failures and guarantees loading state is never left active', async () => {
+    it('normalizes correlationIdFactory failures, notifies onError, and never leaves loading active', async () => {
         const onError = vi.fn<(error: HttpError) => void>();
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
@@ -204,13 +221,20 @@ describe('createApiClient', () => {
             onError,
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
-            code: 'UNKNOWN_ERROR',
-            message: 'crypto unavailable',
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({
+            error,
+            loading: client.loading.getSnapshot(),
+            onErrorCalls: onError.mock.calls.length,
+        }).toEqual({
+            error: expect.objectContaining({
+                code: 'UNKNOWN_ERROR',
+                message: 'crypto unavailable',
+            }),
+            loading: { isLoading: false, pendingCount: 0, byKey: {} },
+            onErrorCalls: 1,
         });
-        expect(client.loading.getSnapshot().isLoading).toBe(false);
-        expect(client.loading.getSnapshot().pendingCount).toBe(0);
-        expect(onError).toHaveBeenCalledTimes(1);
     });
 
     it('normalizes raw errors from custom HttpTransport before invoking retry.shouldRetry', async () => {
@@ -232,12 +256,19 @@ describe('createApiClient', () => {
 
         const res = await client.get<{ ok: boolean }>('/accounts');
 
-        expect(res.data).toEqual({ ok: true });
-        expect(calls).toBe(2);
-        expect(shouldRetry).toHaveBeenCalledTimes(1);
-        expect(shouldRetry.mock.calls[0]?.[0]).toMatchObject({
-            code: 'UNKNOWN_ERROR',
-            message: 'custom transport glitch',
+        expect({
+            data: res.data,
+            calls,
+            shouldRetryCalls: shouldRetry.mock.calls.length,
+            firstRetriedError: shouldRetry.mock.calls[0]?.[0],
+        }).toEqual({
+            data: { ok: true },
+            calls: 2,
+            shouldRetryCalls: 1,
+            firstRetriedError: expect.objectContaining({
+                code: 'UNKNOWN_ERROR',
+                message: 'custom transport glitch',
+            }),
         });
     });
 
@@ -259,37 +290,53 @@ describe('createApiClient', () => {
             onError,
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
-            code: 'HTTP_CLIENT_ERROR',
-            status: 401,
-            message: 'Session expired',
-            correlationId: 'corr-req-42',
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({
+            error,
+            observedCorrelationId: onError.mock.calls[0]?.[0]?.correlationId,
+        }).toEqual({
+            error: expect.objectContaining({
+                code: 'HTTP_CLIENT_ERROR',
+                status: 401,
+                message: 'Session expired',
+                correlationId: 'corr-req-42',
+            }),
+            observedCorrelationId: 'corr-req-42',
         });
-        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ correlationId: 'corr-req-42' }));
     });
 
-    it('aligns response.correlationId with X-Correlation-Id when overridden by config or request headers', async () => {
-        const transport = okTransport();
+    it('aligns response.correlationId with X-Correlation-Id configured at instance level', async () => {
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
             correlationIdFactory: () => 'generated-id',
             headers: { 'x-correlation-id': 'configured-id' },
-            transport,
+            transport: okTransport(),
         });
 
-        const resFromConfig = await client.get('/accounts');
-        expect(resFromConfig.correlationId).toBe('configured-id');
+        const res = await client.get('/accounts');
 
-        const resFromRequest = await client.get('/accounts', { headers: { 'X-Correlation-Id': 'request-id' } });
-        expect(resFromRequest.correlationId).toBe('request-id');
+        expect(res.correlationId).toBe('configured-id');
     });
 
-    it('aligns response.correlationId when an interceptor overrides X-Correlation-Id', async () => {
-        const transport = okTransport();
+    it('aligns response.correlationId with X-Correlation-Id overridden per request', async () => {
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
             correlationIdFactory: () => 'generated-id',
-            transport,
+            headers: { 'x-correlation-id': 'configured-id' },
+            transport: okTransport(),
+        });
+
+        const res = await client.get('/accounts', { headers: { 'X-Correlation-Id': 'request-id' } });
+
+        expect(res.correlationId).toBe('request-id');
+    });
+
+    it('aligns response.correlationId when an interceptor overrides X-Correlation-Id', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => 'generated-id',
+            transport: okTransport(),
             interceptors: [
                 (req, next) =>
                     next({
@@ -300,6 +347,7 @@ describe('createApiClient', () => {
         });
 
         const res = await client.get('/accounts');
+
         expect(res.correlationId).toBe('interceptor-id');
     });
 
@@ -325,14 +373,21 @@ describe('createApiClient', () => {
             onError,
         });
 
-        await expect(client.get('/accounts')).rejects.toMatchObject({
-            message: 'Friendly banking error',
-            correlationId: 'corr-mapped-1',
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({
+            error,
+            observedCorrelationId: onError.mock.calls[0]?.[0]?.correlationId,
+        }).toEqual({
+            error: expect.objectContaining({
+                message: 'Friendly banking error',
+                correlationId: 'corr-mapped-1',
+            }),
+            observedCorrelationId: 'corr-mapped-1',
         });
-        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ correlationId: 'corr-mapped-1' }));
     });
 
-    it('applies instance credentials by default and allows per-request overrides', async () => {
+    it('applies instance-level credentials by default', async () => {
         const transport = okTransport();
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
@@ -341,10 +396,21 @@ describe('createApiClient', () => {
         });
 
         await client.get('/accounts');
-        expect(transport.send).toHaveBeenLastCalledWith(expect.objectContaining({ credentials: 'include' }));
+
+        expect(transport.send).toHaveBeenCalledWith(expect.objectContaining({ credentials: 'include' }));
+    });
+
+    it('allows overriding instance-level credentials per request', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            credentials: 'include',
+            transport,
+        });
 
         await client.get('/public/rates', { credentials: 'omit' });
-        expect(transport.send).toHaveBeenLastCalledWith(expect.objectContaining({ credentials: 'omit' }));
+
+        expect(transport.send).toHaveBeenCalledWith(expect.objectContaining({ credentials: 'omit' }));
     });
 
     it('allows disabling instance-level retries per request via retry: false', async () => {
@@ -360,10 +426,12 @@ describe('createApiClient', () => {
             transport: { send },
         });
 
-        await expect(client.get('/accounts', { retry: false })).rejects.toMatchObject({
-            status: 503,
+        const error = await client.get('/accounts', { retry: false }).catch((err: unknown) => err);
+
+        expect({ error, attempts: send.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ status: 503 }),
+            attempts: 1,
         });
-        expect(send).toHaveBeenCalledTimes(1);
     });
 
     it('skips LoadingManager updates when trackLoading is false', async () => {
@@ -379,40 +447,75 @@ describe('createApiClient', () => {
         expect(listener).not.toHaveBeenCalled();
     });
 
-    it('identifies HttpResponse envelopes safely via isHttpResponse and unwrapResponseData', async () => {
+    it('identifies authentic and shallow-cloned HttpResponse envelopes while rejecting plain DTOs', async () => {
         const client = createApiClient({ baseUrl: 'http://bank.local/api', transport: okTransport({ id: 'acc-1' }) });
         const response = await client.get<{ id: string }>('/accounts/1');
         const plainDto = { data: 'not-a-response', status: 200, headers: {}, durationMs: 1, correlationId: 'x' };
 
-        expect(isHttpResponse(response)).toBe(true);
-        expect(isHttpResponse({ ...response, data: { id: 'mapped' } })).toBe(true);
-        expect(isHttpResponse(plainDto)).toBe(false);
-        expect(unwrapResponseData(response)).toEqual({ id: 'acc-1' });
-        expect(unwrapResponseData(plainDto)).toBe(plainDto);
+        const checks = {
+            authentic: isHttpResponse(response),
+            cloned: isHttpResponse({ ...response, data: { id: 'mapped' } }),
+            plainDto: isHttpResponse(plainDto),
+        };
+
+        expect(checks).toEqual({ authentic: true, cloned: true, plainDto: false });
     });
 
-    it('propagates bound AbortSignal and combines it with per-call signals via bindAbortSignalToClient', async () => {
-        const capturedSignals: Array<AbortSignal | undefined> = [];
+    it('unwraps HttpResponse envelopes via unwrapResponseData and returns plain values untouched', async () => {
+        const client = createApiClient({ baseUrl: 'http://bank.local/api', transport: okTransport({ id: 'acc-1' }) });
+        const response = await client.get<{ id: string }>('/accounts/1');
+        const plainDto = { data: 'not-a-response', status: 200, headers: {}, durationMs: 1, correlationId: 'x' };
+
+        const unwrapped = {
+            fromResponse: unwrapResponseData(response),
+            fromPlainDto: unwrapResponseData(plainDto),
+        };
+
+        expect(unwrapped).toEqual({
+            fromResponse: { id: 'acc-1' },
+            fromPlainDto: plainDto,
+        });
+    });
+
+    it('propagates bound AbortSignal automatically when no per-call signal is passed', async () => {
+        let capturedSignal: AbortSignal | undefined;
         const baseClient = createApiClient({
             baseUrl: 'http://bank.local/api',
             transport: {
                 send: async (req) => {
-                    capturedSignals.push(req.signal);
+                    capturedSignal = req.signal;
                     return { status: 200, ok: true, headers: new Headers(), data: null };
                 },
             },
         });
+        const defaultController = new AbortController();
+        const scoped = bindAbortSignalToClient(baseClient, defaultController.signal);
 
+        await scoped.get('/accounts');
+
+        expect(capturedSignal).toBe(defaultController.signal);
+    });
+
+    it('combines bound AbortSignal with a per-call AbortSignal so either can abort the request', async () => {
+        let capturedSignal: AbortSignal | undefined;
+        const baseClient = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async (req) => {
+                    capturedSignal = req.signal;
+                    return { status: 200, ok: true, headers: new Headers(), data: null };
+                },
+            },
+        });
         const defaultController = new AbortController();
         const customController = new AbortController();
         const scoped = bindAbortSignalToClient(baseClient, defaultController.signal);
 
-        await scoped.get('/accounts');
         await scoped.get('/accounts', { signal: customController.signal });
-
-        expect(capturedSignals[0]).toBe(defaultController.signal);
-        expect(capturedSignals[1]?.aborted).toBe(false);
+        const abortedBefore = capturedSignal?.aborted;
         customController.abort();
-        expect(capturedSignals[1]?.aborted).toBe(true);
+        const abortedAfter = capturedSignal?.aborted;
+
+        expect({ abortedBefore, abortedAfter }).toEqual({ abortedBefore: false, abortedAfter: true });
     });
 });
