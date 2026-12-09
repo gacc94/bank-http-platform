@@ -13,7 +13,11 @@ import type {
     HttpResourceRef,
     HttpResourceState,
     HttpResourceStatus,
+    PlatformFnMutationConfig,
+    PlatformRequestMutationConfig,
     ResourceFetcherFn,
+    ResourceRequest,
+    UnwrapHttpResponse,
 } from '../../src/index';
 
 describe('@bank/http-angular public API surface', () => {
@@ -51,5 +55,9 @@ describe('@bank/http-angular public API surface', () => {
         >();
         expectTypeOf<HttpPlatformInput>().not.toBeNever();
         expectTypeOf<ResourceFetcherFn<string, readonly [string, { page: number }]>>().toBeFunction();
+        expectTypeOf<ResourceRequest['url']>().toEqualTypeOf<string>();
+        expectTypeOf<UnwrapHttpResponse<HttpPlatformResponse<number>>>().toEqualTypeOf<number>();
+        expectTypeOf<PlatformRequestMutationConfig<number, string>['request']>().toBeFunction();
+        expectTypeOf<PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn']>().toBeFunction();
     });
 });

@@ -104,21 +104,32 @@ export class AccountDetailComponent {
 }
 ```
 
-Para consultas con filtros o transformaciones personalizadas, usa la sobrecarga con tupla + `fetcher` (el `fetcher` recibe la clave resuelta como 3.er argumento para mantener una única fuente de verdad, y las propiedades de objetos se serializan en orden estable: `{ a: 1, b: 2 }` y `{ b: 2, a: 1 }` comparten caché):
+Para consultas con parámetros, headers o mapeo/validación de respuesta (`parse`), pasa un descriptor reactivo `ResourceRequest` (alineado al estilo de `httpResource` de Angular, sin escribir `http`, `signal` ni `async/await`):
 
 ```ts
 readonly movements = injectResource(
-    () => ['/movements', { type: this.typeFilter() }] as const,
-    async (http, signal, [url, params]) => (await http.get<Movement[]>(url, { params, signal })).data,
+    () => ({
+        url: '/movements',
+        params: { type: this.typeFilter() },
+        headers: { 'X-Channel': 'web' },
+        credentials: 'include',
+    }),
+    // Opcional: mapea DTO -> dominio o valida con un esquema (ej. Zod `schema.parse`)
+    { parse: (raw) => (raw as MovementDto[]).map(mapMovementDto) },
 );
 ```
 
+> Para casos avanzados (orquestar múltiples peticiones en un solo recurso), existe también la sobrecarga con fetcher personalizado `(http, key, signal) => ...`, donde `http` ya incluye cancelación automática por `AbortSignal` y desenvuelve `HttpPlatformResponse<T>` sin `async/await`.
+>
 > Nota: `api.get()` devuelve el envoltorio `HttpPlatformResponse<T>` (`data`, `status`, `headers`, `correlationId`) para código imperativo/servicios, mientras que `injectResource().data()` expone `T` ya desenvuelto para ergonomía en templates.
 
 ### 3. Registrar mutaciones con invalidación (`injectMutation`)
 
+Recibe un callback DI-aware `() => ({ ... })` (o un objeto directo) con `request` declarativo (por defecto `POST`, simétrico a `injectResource`) o `mutationFn` (para delegar a un repositorio/servicio o usar `http`):
+
 ```ts
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { injectMutation } from '@bank/http-angular';
 
 @Component({
@@ -133,18 +144,29 @@ import { injectMutation } from '@bank/http-angular';
     `,
 })
 export class MovementFormComponent {
-    readonly createMovement = injectMutation<CreateMovementDto, Movement>(
-        async (http, payload) => (await http.post<Movement>('/movements', payload)).data,
-        // Prefijo por segmento: refresca '/movements', '/movements/42' y ['/movements', { ... }],
-        // sin afectar rutas hermanas como '/movements-archive'.
-        { invalidates: ['/movements'] },
-    );
+    readonly createMovement = injectMutation(() => {
+        const router = inject(Router);
+        return {
+            request: (payload: CreateMovementDto) => ({
+                url: '/movements',
+                method: 'POST',
+                body: payload,
+            }),
+            parse: (raw) => mapMovementDto(raw as MovementDto),
+            // Opcional — prefijo por segmento: refresca '/movements', '/movements/42'
+            // y ['/movements', { ... }], sin afectar rutas hermanas como '/movements-archive'.
+            invalidates: ['/movements'],
+            onSuccess: (created) => void router.navigate(['/movements', created.id]),
+        };
+    });
 
     submit(): void {
         this.createMovement.mutate({ accountId: 'acc-1', type: 'DEBIT', amount: 120, description: 'Pago' });
     }
 }
 ```
+
+> **Ciclo de vida ante desmontaje:** si el componente se destruye con una mutación en vuelo, el adaptador **no aborta** la escritura bancaria ni omite `invalidates` (la caché compartida se refresca si el servidor aceptó la operación), pero sí **suprime los callbacks ligados al componente** (`onSuccess`, `onError`, `onCallbackError`) para evitar toasts o navegaciones fantasma.
 
 ---
 

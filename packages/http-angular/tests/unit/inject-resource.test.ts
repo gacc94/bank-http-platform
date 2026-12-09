@@ -13,13 +13,7 @@ import {
 
 const flushAsync = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-const fetchAccountsList = async (
-    http: { get: <T>(path: string, options?: { signal?: AbortSignal }) => Promise<{ data: T }> },
-    abortSignal: AbortSignal,
-): Promise<string[]> => {
-    const res = await http.get<string[]>('/accounts', { signal: abortSignal });
-    return res.data;
-};
+const fetchAccountsList = (http: { get: <T>(path: string) => Promise<{ data: T }> }) => http.get<string[]>('/accounts');
 
 describe('injectResource', () => {
     it('fetches a static URL automatically using the shorthand overload without duplicating the URL', async () => {
@@ -165,10 +159,7 @@ describe('injectResource', () => {
 
         const filter = { status: 'active' };
         const resource = TestBed.runInInjectionContext(() =>
-            injectResource(['/accounts', filter] as const, async (http, abortSignal, [url, params]) => {
-                const res = await http.get<string>(url, { params, signal: abortSignal });
-                return res.data;
-            }),
+            injectResource(['/accounts', filter] as const, (http, [url, params]) => http.get<string>(url, { params })),
         );
 
         TestBed.tick();
@@ -181,7 +172,54 @@ describe('injectResource', () => {
         expect(resource.data()).toBe('http://bank.local/api/accounts?status=active');
     });
 
-    it('passes the resolved tuple key to the custom fetcher as a single source of truth', async () => {
+    it('supports declarative reactive ResourceRequest objects with params, headers, credentials, and parse mapper', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: [{ id: 'mov-1', rawUrl: req.url }],
+        }));
+
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+
+        const typeFilter = signal<'DEBIT' | 'CREDIT'>('DEBIT');
+        const movements = TestBed.runInInjectionContext(() =>
+            injectResource(
+                () => ({
+                    url: '/movements',
+                    params: { type: typeFilter() },
+                    headers: { 'X-Channel': 'web' },
+                    credentials: 'include' as const,
+                }),
+                {
+                    parse: (raw) =>
+                        (raw as Array<{ id: string; rawUrl: string }>).map((item) => ({
+                            id: item.id,
+                            source: item.rawUrl,
+                        })),
+                },
+            ),
+        );
+
+        TestBed.tick();
+        await flushAsync();
+        expect(movements.data()).toEqual([{ id: 'mov-1', source: 'http://bank.local/api/movements?type=DEBIT' }]);
+        expect(send).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                credentials: 'include',
+                headers: expect.objectContaining({ 'X-Channel': 'web' }),
+            }),
+        );
+
+        typeFilter.set('CREDIT');
+        TestBed.tick();
+        await flushAsync();
+        expect(movements.data()).toEqual([{ id: 'mov-1', source: 'http://bank.local/api/movements?type=CREDIT' }]);
+    });
+
+    it('passes the resolved tuple key to the custom fetcher and auto-unwraps HttpResponse without signal plumbing', async () => {
         const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
             status: 200,
             ok: true,
@@ -197,10 +235,7 @@ describe('injectResource', () => {
         const movements = TestBed.runInInjectionContext(() =>
             injectResource(
                 () => ['/movements', { type: typeFilter() }] as const,
-                async (http, abortSignal, [url, params]) => {
-                    const res = await http.get<string>(url, { params, signal: abortSignal });
-                    return res.data;
-                },
+                (http, [url, params]) => http.get<string>(url, { params }),
             ),
         );
 
@@ -227,16 +262,14 @@ describe('injectResource', () => {
         });
 
         const first = TestBed.runInInjectionContext(() =>
-            injectResource(['/movements', { a: 1, b: 2 }], async (http, abortSignal) => {
-                const res = await http.get<string[]>('/movements', { params: { a: 1, b: 2 }, signal: abortSignal });
-                return res.data;
-            }),
+            injectResource(['/movements', { a: 1, b: 2 }], (http) =>
+                http.get<string[]>('/movements', { params: { a: 1, b: 2 } }),
+            ),
         );
         const second = TestBed.runInInjectionContext(() =>
-            injectResource(['/movements', { b: 2, a: 1 }], async (http, abortSignal) => {
-                const res = await http.get<string[]>('/movements', { params: { b: 2, a: 1 }, signal: abortSignal });
-                return res.data;
-            }),
+            injectResource(['/movements', { b: 2, a: 1 }], (http) =>
+                http.get<string[]>('/movements', { params: { b: 2, a: 1 } }),
+            ),
         );
 
         TestBed.tick();
@@ -262,14 +295,9 @@ describe('injectResource', () => {
         const selectedId = signal<string | null>(null);
         const enabled = signal(false);
         const detail = TestBed.runInInjectionContext(() =>
-            injectResource(
-                () => (selectedId() ? `/accounts/${selectedId()}` : null),
-                async (http, abortSignal) => {
-                    const res = await http.get<{ id: string }>(`/accounts/${selectedId()}`, { signal: abortSignal });
-                    return res.data;
-                },
-                { enabled: () => enabled() },
-            ),
+            injectResource<{ id: string }>(() => (selectedId() ? { url: `/accounts/${selectedId()}` } : null), {
+                enabled: () => enabled(),
+            }),
         );
 
         TestBed.tick();
@@ -304,12 +332,7 @@ describe('injectResource', () => {
             providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
         });
 
-        const resource = TestBed.runInInjectionContext(() =>
-            injectResource('/accounts', async (http, abortSignal) => {
-                const res = await http.get<{ ok: boolean }>('/accounts', { signal: abortSignal });
-                return res.data;
-            }),
-        );
+        const resource = TestBed.runInInjectionContext(() => injectResource<{ ok: boolean }>('/accounts'));
 
         TestBed.tick();
         await flushAsync();

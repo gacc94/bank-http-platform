@@ -1,5 +1,21 @@
-import { computed, DestroyRef, signal, type Injector, type Signal } from '@angular/core';
-import type { ApiClient, HttpError, MutationState, MutationStatus, PlatformMutationOptions } from '@bank/http-core';
+import {
+    assertInInjectionContext,
+    computed,
+    DestroyRef,
+    inject,
+    Injector,
+    runInInjectionContext,
+    signal,
+    type Signal,
+} from '@angular/core';
+import type {
+    HttpError,
+    MutationCallbackPhase,
+    MutationState,
+    MutationStatus,
+    PlatformMutationConfig,
+    UnwrapHttpResponse,
+} from '@bank/http-core';
 
 import { injectPlatformClient, resolveFromInjector } from './tokens';
 
@@ -23,26 +39,53 @@ export interface HttpMutationRef<TVars, TData> {
     readonly reset: () => void;
 }
 
-export interface InjectMutationOptions<TVars, TData> extends PlatformMutationOptions<TVars, TData> {
+export interface InjectMutationOptions {
     injector?: Injector;
 }
 
 /**
- * Connects a `PlatformClient` `Mutation<TVars, TData>` to Angular Signals,
- * automatically unsubscribing and resetting stale state on `DestroyRef`.
+ * Connects a `PlatformClient` `Mutation<TVars, TData>` to Angular Signals using
+ * a declarative `request` builder (symmetrical with `injectResource`) returned
+ * from a DI-aware factory callback (or passed directly as a config object).
+ *
+ * On `DestroyRef`, unsubscribes, resets local state, and suppresses
+ * component-scoped callbacks (`onSuccess`, `onError`, `onCallbackError`) for
+ * any still-in-flight write — without aborting the HTTP request or skipping
+ * `invalidates`, so an accepted banking write always keeps the shared cache
+ * consistent even if the user navigates away.
  */
-export function injectMutation<TVars, TData>(
-    fn: (http: ApiClient, variables: TVars) => Promise<TData>,
-    options: InjectMutationOptions<TVars, TData> = {},
-): HttpMutationRef<TVars, TData> {
-    const client = injectPlatformClient({ injector: options.injector });
-    const destroyRef = resolveFromInjector(DestroyRef, injectMutation, options.injector);
+export function injectMutation<TVars = void, TResult = unknown>(
+    configOrFactory: PlatformMutationConfig<TVars, TResult> | (() => PlatformMutationConfig<TVars, TResult>),
+    options?: InjectMutationOptions,
+): HttpMutationRef<TVars, UnwrapHttpResponse<TResult>> {
+    type TData = UnwrapHttpResponse<TResult>;
 
-    const mutation = client.mutation<TVars, TData>(fn, {
-        invalidates: options.invalidates,
-        onSuccess: options.onSuccess,
-        onError: options.onError,
-        onCallbackError: options.onCallbackError,
+    let injector: Injector;
+    if (options?.injector) {
+        injector = options.injector;
+    } else {
+        assertInInjectionContext(injectMutation);
+        injector = inject(Injector);
+    }
+
+    const client = injectPlatformClient({ injector });
+    const destroyRef = resolveFromInjector(DestroyRef, injectMutation, injector);
+    const config =
+        typeof configOrFactory === 'function' ? runInInjectionContext(injector, configOrFactory) : configOrFactory;
+
+    let destroyed = false;
+    const mutation = client.mutation<TVars, TResult>({
+        ...config,
+        onSuccess: config.onSuccess
+            ? (data: TData, variables: TVars) => (destroyed ? undefined : config.onSuccess?.(data, variables))
+            : undefined,
+        onError: config.onError
+            ? (error: HttpError, variables: TVars) => (destroyed ? undefined : config.onError?.(error, variables))
+            : undefined,
+        onCallbackError: config.onCallbackError
+            ? (error: unknown, phase: MutationCallbackPhase, variables: TVars) =>
+                  destroyed ? undefined : config.onCallbackError?.(error, phase, variables)
+            : undefined,
     });
 
     const stateSignal = signal<MutationState<TData>>(mutation.getSnapshot());
@@ -51,6 +94,7 @@ export function injectMutation<TVars, TData>(
     });
 
     destroyRef?.onDestroy(() => {
+        destroyed = true;
         unsubscribe();
         mutation.reset();
     });

@@ -17,6 +17,7 @@ export {
     type HttpResourceRef,
     type InjectResourceOptions,
     type ResourceFetcherFn,
+    type ResourceRequestInput,
 } from './inject-resource';
 
 // Curated re-exports from @bank/http-core (aliased where Angular exports a homonym)
@@ -38,13 +39,19 @@ export {
     type MutationState as HttpMutationState,
     type MutationStatus as HttpMutationStatus,
     type NormalizedRequest,
+    type PlatformFnMutationConfig,
+    type PlatformMutationConfig,
     type PlatformMutationOptions,
+    type PlatformRequestMutationConfig,
+    type PlatformResourceOptions,
     type QueryParamValue,
     type QueryParams,
     type RawResponse,
     type RequestOptions,
     type ResourceKey,
+    type ResourceRequest,
     type ResourceState as HttpResourceState,
     type ResourceStatus as HttpResourceStatus,
     type RetryConfig,
+    type UnwrapHttpResponse,
 } from '@bank/http-core';
