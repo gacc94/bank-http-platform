@@ -56,7 +56,6 @@ export function parseAccount(raw: unknown): Account {
 
 /** Runtime-validated list parser for `GET /accounts`. */
 export function parseAccounts(raw: unknown): Account[] {
-    console.log(raw);
     if (!Array.isArray(raw)) {
         throw new Error('Invalid accounts list payload received from API');
     }
