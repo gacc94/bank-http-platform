@@ -3,8 +3,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { App } from '../src/App';
-import type { Account, Movement } from '../src/models/movement';
-import { SimulationStore, createMovementsPlatformClient } from '../src/platform';
+import type { Account, Movement } from '../src/domain/models/movement.model';
+import type { MovementsRepository } from '../src/domain/ports/movements.repository';
+import { createMovementsPlatformClient } from '../src/infrastructure/http/movements-platform.factory';
+import { SimulationStore } from '../src/presentation/state/simulation.store';
 
 const MOCK_ACCOUNTS: Account[] = [
     {
@@ -18,8 +20,8 @@ const MOCK_ACCOUNTS: Account[] = [
     },
 ];
 
-describe('MovementsApp', () => {
-    it('loads movements list, registers a new movement via POST, and refreshes the list automatically', async () => {
+describe('MovementsApp (Hexagonal Architecture)', () => {
+    it('loads movements and registers a new movement through UseCases -> HttpMovementsRepository (useApiClient)', async () => {
         const movements: Movement[] = [
             {
                 id: 'mov-1001',
@@ -90,7 +92,7 @@ describe('MovementsApp', () => {
         });
     });
 
-    it('renders normalized HttpError banner with correlationId and recovers on retry', async () => {
+    it('maps 503 via bankingErrorMapper with correlationId and recovers on retry', async () => {
         let movementCalls = 0;
         const transport: HttpTransport = {
             send: async (req): Promise<RawResponse> => {
@@ -100,7 +102,6 @@ describe('MovementsApp', () => {
                 }
                 movementCalls += 1;
                 if (movementCalls <= 3) {
-                    // Fail initial attempt + 2 retries
                     return {
                         status: 503,
                         ok: false,
@@ -130,24 +131,63 @@ describe('MovementsApp', () => {
         const simulation = new SimulationStore();
         const client = createMovementsPlatformClient(simulation, {
             transport,
+            retry: { maxAttempts: 2, baseDelayMs: 0 },
             correlationIdFactory: () => 'corr-mov-503',
         });
 
         render(<App client={client} simulation={simulation} />);
 
-        await waitFor(
-            () => {
-                expect(screen.getByText(/HTTP_SERVER_ERROR/i)).toBeTruthy();
-                expect(screen.getByText(/corr-mov-503/)).toBeTruthy();
-            },
-            { timeout: 3000 },
-        );
+        await waitFor(() => {
+            expect(screen.getByText(/HTTP_SERVER_ERROR/i)).toBeTruthy();
+            expect(screen.getByText(/corr-mov-503/)).toBeTruthy();
+            expect(screen.getByText(/no está disponible temporalmente/i)).toBeTruthy();
+        });
 
         const retryBtn = screen.getByRole('button', { name: /Reintentar/i });
         fireEvent.click(retryBtn);
 
         await waitFor(() => {
             expect(screen.getByText('Pago recuperado')).toBeTruthy();
+        });
+    });
+
+    it('allows substituting the MovementsRepository port with a pure in-memory fake (Hexagonal decoupling)', async () => {
+        const fakeRepository: MovementsRepository = {
+            listAccounts: async () => MOCK_ACCOUNTS,
+            listMovements: async () => [
+                {
+                    id: 'mov-fake-1',
+                    accountId: 'acc-101',
+                    type: 'CREDIT',
+                    amount: 500,
+                    currency: 'PEN',
+                    description: 'Movimiento desde puerto fake',
+                    date: '2026-12-08T12:00:00.000Z',
+                },
+            ],
+            getMovementById: async () => ({
+                id: 'mov-fake-1',
+                accountId: 'acc-101',
+                type: 'CREDIT',
+                amount: 500,
+                currency: 'PEN',
+                description: 'Movimiento desde puerto fake',
+                date: '2026-12-08T12:00:00.000Z',
+            }),
+            createMovement: async (input) => ({
+                id: 'mov-fake-2',
+                ...input,
+                currency: 'PEN',
+                date: '2026-12-08T13:00:00.000Z',
+            }),
+            deleteMovement: async () => {},
+            resetDemoData: async () => {},
+        };
+
+        render(<App repository={fakeRepository} simulation={new SimulationStore()} />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Movimiento desde puerto fake')).toBeTruthy();
         });
     });
 });

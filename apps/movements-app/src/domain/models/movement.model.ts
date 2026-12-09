@@ -22,7 +22,12 @@ export interface Movement {
     readonly date: string;
 }
 
-export interface CreateMovementDto {
+export interface MovementFilter {
+    readonly accountId?: string;
+    readonly type?: MovementType;
+}
+
+export interface CreateMovementInput {
     readonly accountId: string;
     readonly type: MovementType;
     readonly amount: number;

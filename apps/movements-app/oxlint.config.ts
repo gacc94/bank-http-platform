@@ -2,6 +2,21 @@ import { defineConfig } from 'oxlint';
 
 import rootConfig from '../../oxlint.config.ts';
 
+const BASE_CONSUMER_PATTERNS = [
+    {
+        group: ['@bank/http-core', '@bank/http-core/*'],
+        message: 'Consumer apps must import through @bank/http-react rather than @bank/http-core directly.',
+    },
+    {
+        group: ['**/packages/*/src/**'],
+        message: 'Always consume workspace libraries through their public package entry.',
+    },
+    {
+        group: ['@angular/*', 'vue', 'vue/*'],
+        message: 'The React consumer app cannot depend on other UI frameworks.',
+    },
+];
+
 export default defineConfig({
     extends: [rootConfig],
     plugins: [...(rootConfig.plugins ?? []), 'react'],
@@ -20,22 +35,74 @@ export default defineConfig({
         {
             files: ['src/**'],
             rules: {
+                'no-restricted-imports': ['error', { patterns: BASE_CONSUMER_PATTERNS }],
+            },
+        },
+        {
+            files: ['src/domain/**'],
+            rules: {
                 'no-restricted-imports': [
                     'error',
                     {
                         patterns: [
+                            ...BASE_CONSUMER_PATTERNS,
                             {
-                                group: ['@bank/http-core', '@bank/http-core/*'],
+                                group: [
+                                    'react',
+                                    'react/*',
+                                    'react-dom',
+                                    'react-dom/*',
+                                    '@bank/*',
+                                    '**/application/**',
+                                    '**/infrastructure/**',
+                                    '**/presentation/**',
+                                ],
                                 message:
-                                    'Consumer apps must import through @bank/http-react rather than @bank/http-core directly.',
+                                    'Domain layer must remain pure TypeScript with zero framework or adapter dependencies.',
                             },
+                        ],
+                    },
+                ],
+            },
+        },
+        {
+            files: ['src/application/**'],
+            rules: {
+                'no-restricted-imports': [
+                    'error',
+                    {
+                        patterns: [
+                            ...BASE_CONSUMER_PATTERNS,
                             {
-                                group: ['**/packages/*/src/**'],
-                                message: 'Always consume workspace libraries through their public package entry.',
+                                group: [
+                                    'react',
+                                    'react/*',
+                                    'react-dom',
+                                    'react-dom/*',
+                                    '@bank/*',
+                                    '**/infrastructure/**',
+                                    '**/presentation/**',
+                                ],
+                                message:
+                                    'Application use cases may only depend on domain ports/models, not React or infrastructure.',
                             },
+                        ],
+                    },
+                ],
+            },
+        },
+        {
+            files: ['src/presentation/**'],
+            rules: {
+                'no-restricted-imports': [
+                    'error',
+                    {
+                        patterns: [
+                            ...BASE_CONSUMER_PATTERNS,
                             {
-                                group: ['@angular/*', 'vue', 'vue/*'],
-                                message: 'The React consumer app cannot depend on other UI frameworks.',
+                                group: ['**/infrastructure/**'],
+                                message:
+                                    'Presentation components must call application use cases, never infrastructure directly.',
                             },
                         ],
                     },

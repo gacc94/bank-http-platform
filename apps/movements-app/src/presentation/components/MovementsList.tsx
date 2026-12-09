@@ -1,7 +1,9 @@
-import { useResource } from '@bank/http-react';
-import { useState } from 'react';
+import { isHttpError, type HttpError } from '@bank/http-react';
+import { useEffect, useRef, useState } from 'react';
 
-import { formatDate, formatMoney, type Account, type Movement, type MovementType } from '../models/movement';
+import { formatDate, formatMoney, type Movement, type MovementType } from '../../domain/models/movement.model';
+import { useMovementsDependencies } from '../context/MovementsDependenciesContext';
+import { useAccountsOptions } from '../hooks/useAccountsOptions';
 
 interface MovementsListProps {
     readonly selectedId: string | null;
@@ -9,17 +11,68 @@ interface MovementsListProps {
 }
 
 export function MovementsList({ selectedId, onSelect }: MovementsListProps) {
+    const { useCases, simulation } = useMovementsDependencies();
+    const accounts = useAccountsOptions();
+
     const [accountFilter, setAccountFilter] = useState('');
     const [typeFilter, setTypeFilter] = useState<'' | MovementType>('');
 
-    const accounts = useResource<Account[]>('/accounts');
-    const movements = useResource<Movement[]>({
-        url: '/movements',
-        params: {
-            accountId: accountFilter || undefined,
-            type: typeFilter || undefined,
-        },
-    });
+    const [movements, setMovements] = useState<Movement[] | null>(null);
+    const [error, setError] = useState<HttpError | null>(null);
+    const [isFetching, setIsFetching] = useState(true);
+    const reloadRef = useRef<() => void>(() => undefined);
+
+    useEffect(() => {
+        let controller: AbortController | null = null;
+
+        const run = async () => {
+            controller?.abort();
+            const current = new AbortController();
+            controller = current;
+
+            setIsFetching(true);
+            setError(null);
+            try {
+                const list = await useCases.listMovements.execute(
+                    {
+                        accountId: accountFilter || undefined,
+                        type: typeFilter || undefined,
+                    },
+                    current.signal,
+                );
+                if (!current.signal.aborted) {
+                    setMovements(list);
+                }
+            } catch (err) {
+                if (current.signal.aborted || (isHttpError(err) && err.code === 'ABORTED_ERROR')) {
+                    return;
+                }
+                if (isHttpError(err)) {
+                    setError(err);
+                }
+            } finally {
+                if (!current.signal.aborted) {
+                    setIsFetching(false);
+                }
+            }
+        };
+
+        reloadRef.current = () => {
+            void run();
+        };
+        void run();
+
+        const unsubscribe = simulation.subscribeRefresh(() => {
+            void run();
+        });
+
+        return () => {
+            unsubscribe();
+            controller?.abort();
+        };
+    }, [useCases, simulation, accountFilter, typeFilter]);
+
+    const isLoading = isFetching && movements === null;
 
     return (
         <section className="card">
@@ -27,7 +80,7 @@ export function MovementsList({ selectedId, onSelect }: MovementsListProps) {
                 <div>
                     <h1>Movimientos</h1>
                     <p className="subtitle">
-                        Consulta reactiva con <code>useResource</code> y filtros por cuenta/tipo vía{' '}
+                        Arquitectura hexagonal con <code>useApiClient()</code> en repositorio HTTP y casos de uso vía{' '}
                         <code>@bank/http-react</code>.
                     </p>
                 </div>
@@ -37,7 +90,7 @@ export function MovementsList({ selectedId, onSelect }: MovementsListProps) {
                         <span>Cuenta</span>
                         <select value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
                             <option value="">Todas</option>
-                            {(accounts.data ?? []).map((acc) => (
+                            {accounts.map((acc) => (
                                 <option key={acc.id} value={acc.id}>
                                     {acc.alias}
                                 </option>
@@ -54,40 +107,33 @@ export function MovementsList({ selectedId, onSelect }: MovementsListProps) {
                         </select>
                     </label>
 
-                    <button
-                        type="button"
-                        className="btn"
-                        disabled={movements.isFetching}
-                        onClick={() => void movements.reload()}
-                    >
-                        {movements.isFetching ? 'Actualizando...' : 'Recargar'}
+                    <button type="button" className="btn" disabled={isFetching} onClick={() => reloadRef.current()}>
+                        {isFetching ? 'Actualizando...' : 'Recargar'}
                     </button>
                 </div>
             </div>
 
-            {movements.isLoading ? (
+            {isLoading ? (
                 <div className="movement-list" aria-busy="true">
                     <div className="skeleton-row" />
                     <div className="skeleton-row" />
                     <div className="skeleton-row" />
                 </div>
-            ) : movements.error ? (
+            ) : error ? (
                 <div className="error-banner" role="alert">
                     <div>
-                        <strong>{movements.error.code}</strong> — {movements.error.message}
-                        {movements.error.correlationId && (
-                            <div className="meta-ref">Correlation ID: {movements.error.correlationId}</div>
-                        )}
+                        <strong>{error.code}</strong> — {error.message}
+                        {error.correlationId && <div className="meta-ref">Correlation ID: {error.correlationId}</div>}
                     </div>
-                    <button type="button" className="btn btn-primary" onClick={() => void movements.reload()}>
+                    <button type="button" className="btn btn-primary" onClick={() => reloadRef.current()}>
                         Reintentar
                     </button>
                 </div>
-            ) : movements.data && movements.data.length === 0 ? (
+            ) : movements && movements.length === 0 ? (
                 <div className="empty-state">No hay movimientos para los filtros seleccionados.</div>
             ) : (
                 <div className="movement-list">
-                    {(movements.data ?? []).map((movement) => (
+                    {(movements ?? []).map((movement) => (
                         <button
                             key={movement.id}
                             type="button"

@@ -1,13 +1,9 @@
-import { useMutation, useResource } from '@bank/http-react';
+import { isHttpError, type HttpError } from '@bank/http-react';
 import { useState, type FormEvent } from 'react';
 
-import {
-    formatMoney,
-    type Account,
-    type CreateMovementDto,
-    type Movement,
-    type MovementType,
-} from '../models/movement';
+import { formatMoney, type Movement, type MovementType } from '../../domain/models/movement.model';
+import { useMovementsDependencies } from '../context/MovementsDependenciesContext';
+import { useAccountsOptions } from '../hooks/useAccountsOptions';
 
 interface MovementFormProps {
     readonly onCreated: (movement: Movement) => void;
@@ -24,69 +20,72 @@ function extractFieldErrors(details: unknown): Record<string, string> {
 }
 
 export function MovementForm({ onCreated }: MovementFormProps) {
-    const accounts = useResource<Account[]>('/accounts');
+    const { useCases, simulation } = useMovementsDependencies();
+    const accounts = useAccountsOptions();
 
     const [accountId, setAccountId] = useState('acc-101');
     const [type, setType] = useState<MovementType>('DEBIT');
     const [amount, setAmount] = useState('120');
     const [description, setDescription] = useState('');
+
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState<HttpError | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-    const createMovement = useMutation<CreateMovementDto, Movement>({
-        request: (payload) => ({
-            url: '/movements',
-            method: 'POST',
-            body: payload,
-        }),
-        invalidates: ['/movements', '/accounts'],
-        onSuccess: (created) => {
-            setDescription('');
-            setAmount('120');
-            setSuccessMessage(`Movimiento ${created.id} registrado correctamente.`);
-            onCreated(created);
-        },
-    });
-
-    const fieldErrors = extractFieldErrors(createMovement.error?.details);
+    const fieldErrors = extractFieldErrors(submitError?.details);
 
     const handleFieldChange = (setter: (value: string) => void) => (value: string) => {
-        if (createMovement.isError) {
-            createMovement.reset();
-        }
+        setSubmitError(null);
         setSuccessMessage(null);
         setter(value);
     };
 
-    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        setSubmitError(null);
         setSuccessMessage(null);
-        createMovement.mutate({
-            accountId,
-            type,
-            amount: Number(amount),
-            description,
-        });
+        setIsSubmitting(true);
+
+        try {
+            const created = await useCases.registerMovement.execute({
+                accountId,
+                type,
+                amount: Number(amount),
+                description,
+            });
+            setDescription('');
+            setAmount('120');
+            setSuccessMessage(`Movimiento ${created.id} registrado correctamente.`);
+            simulation.notifyRefresh();
+            onCreated(created);
+        } catch (err) {
+            if (isHttpError(err)) {
+                setSubmitError(err);
+            }
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (
         <section className="card">
             <h2>Registrar movimiento</h2>
             <p className="subtitle">
-                Ejecuta <code>POST /movements</code> con invalidación automática de <code>/movements</code> y{' '}
-                <code>/accounts</code>.
+                Ejecuta <code>POST /movements</code> vía caso de uso y repositorio HTTP con refresco de cuentas y
+                movimientos.
             </p>
 
-            <form className="form-grid" onSubmit={handleSubmit} noValidate>
+            <form className="form-grid" onSubmit={(e) => void handleSubmit(e)} noValidate>
                 <label className="field">
                     <span>Cuenta origen / destino</span>
                     <select value={accountId} onChange={(e) => handleFieldChange(setAccountId)(e.target.value)}>
-                        {(accounts.data ?? []).map((acc) => (
+                        {accounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
                                 {acc.alias} ({formatMoney(acc.availableBalance, acc.currency)})
                                 {acc.status === 'BLOCKED' ? ' [Bloqueada]' : ''}
                             </option>
                         ))}
-                        {!accounts.data && <option value="acc-101">Cuenta Sueldo Soles (acc-101)</option>}
+                        {accounts.length === 0 && <option value="acc-101">Cuenta Sueldo Soles (acc-101)</option>}
                     </select>
                     {fieldErrors['accountId'] && <span className="field-error">{fieldErrors['accountId']}</span>}
                 </label>
@@ -128,17 +127,16 @@ export function MovementForm({ onCreated }: MovementFormProps) {
                     {fieldErrors['description'] && <span className="field-error">{fieldErrors['description']}</span>}
                 </label>
 
-                <button type="submit" className="btn btn-primary" disabled={createMovement.isPending}>
-                    {createMovement.isPending ? 'Registrando...' : 'Registrar movimiento'}
+                <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                    {isSubmitting ? 'Registrando...' : 'Registrar movimiento'}
                 </button>
 
-                {createMovement.error && (
+                {submitError && (
                     <div className="error-banner" role="alert">
                         <div>
-                            <strong>{createMovement.error.code}</strong> ({createMovement.error.status ?? 'RED'}) —{' '}
-                            {createMovement.error.message}
-                            {createMovement.error.correlationId && (
-                                <div className="meta-ref">Correlation ID: {createMovement.error.correlationId}</div>
+                            <strong>{submitError.code}</strong> ({submitError.status ?? 'RED'}) — {submitError.message}
+                            {submitError.correlationId && (
+                                <div className="meta-ref">Correlation ID: {submitError.correlationId}</div>
                             )}
                         </div>
                     </div>

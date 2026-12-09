@@ -1,22 +1,26 @@
 import { HttpPlatformProvider, useApiClient, usePlatformClient, type PlatformClient } from '@bank/http-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
-import { GlobalLoadingBar } from './components/GlobalLoadingBar';
-import { MovementDetailPanel } from './components/MovementDetailPanel';
-import { MovementForm } from './components/MovementForm';
-import { MovementsList } from './components/MovementsList';
-import { SimulationStore, createMovementsPlatformClient, useSimulationStore, type SimulationMode } from './platform';
+import { createMovementsUseCases } from './application/use-cases';
+import type { MovementsRepository } from './domain/ports/movements.repository';
+import { createMovementsPlatformClient } from './infrastructure/http/movements-platform.factory';
+import { createHttpMovementsRepository } from './infrastructure/http/repositories/http-movements.repository';
+import { GlobalLoadingBar } from './presentation/components/GlobalLoadingBar';
+import { MovementDetailPanel } from './presentation/components/MovementDetailPanel';
+import { MovementForm } from './presentation/components/MovementForm';
+import { MovementsList } from './presentation/components/MovementsList';
+import {
+    MovementsDependenciesProvider,
+    useMovementsDependencies,
+} from './presentation/context/MovementsDependenciesContext';
+import { SimulationStore, useSimulationStore, type SimulationMode } from './presentation/state/simulation.store';
 
 const defaultSimulation = new SimulationStore();
 const defaultPlatformClient = createMovementsPlatformClient(defaultSimulation);
 
-interface MovementsShellProps {
-    readonly simulation: SimulationStore;
-}
-
-function MovementsShell({ simulation }: MovementsShellProps) {
-    const api = useApiClient();
+function MovementsShell() {
     const platform = usePlatformClient();
+    const { useCases, simulation } = useMovementsDependencies();
     const simState = useSimulationStore(simulation);
 
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -31,15 +35,16 @@ function MovementsShell({ simulation }: MovementsShellProps) {
         platform.clear();
         simulation.clearError();
         setSelectedId(null);
-        setNotice('Caché de sesión limpiada (client.clear()).');
+        simulation.notifyRefresh();
+        setNotice('Sesión y caché limpiadas (client.clear()).');
     };
 
     const handleResetDemo = async () => {
         setNotice(null);
         simulation.setMode('normal');
-        await api.post('/reset');
-        await Promise.all([platform.invalidate('/movements'), platform.invalidate('/accounts')]);
+        await useCases.resetDemoData.execute();
         setSelectedId(null);
+        simulation.notifyRefresh();
         setNotice('Datos simulados restaurados en @bank/mock-api.');
     };
 
@@ -135,15 +140,35 @@ function MovementsShell({ simulation }: MovementsShellProps) {
     );
 }
 
+interface HexagonalCompositionProps {
+    readonly simulation: SimulationStore;
+    readonly repository?: MovementsRepository;
+}
+
+function HexagonalComposition({ simulation, repository }: HexagonalCompositionProps) {
+    const api = useApiClient();
+    const useCases = useMemo(
+        () => createMovementsUseCases(repository ?? createHttpMovementsRepository(api)),
+        [api, repository],
+    );
+
+    return (
+        <MovementsDependenciesProvider useCases={useCases} simulation={simulation}>
+            <MovementsShell />
+        </MovementsDependenciesProvider>
+    );
+}
+
 export interface AppProps {
     readonly client?: PlatformClient;
     readonly simulation?: SimulationStore;
+    readonly repository?: MovementsRepository;
 }
 
-export function App({ client = defaultPlatformClient, simulation = defaultSimulation }: AppProps) {
+export function App({ client = defaultPlatformClient, simulation = defaultSimulation, repository }: AppProps) {
     return (
         <HttpPlatformProvider client={client}>
-            <MovementsShell simulation={simulation} />
+            <HexagonalComposition simulation={simulation} repository={repository} />
         </HttpPlatformProvider>
     );
 }
