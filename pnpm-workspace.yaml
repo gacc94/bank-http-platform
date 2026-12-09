@@ -4,6 +4,9 @@ packages:
 
 autoInstallPeers: true
 allowBuilds:
+    '@parcel/watcher': true
     esbuild: true
     lefthook: true
+    lmdb: true
+    msgpackr-extract: true
     nx: true

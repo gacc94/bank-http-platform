@@ -1,0 +1,77 @@
+@if (isGlobalLoading()) {
+<div class="global-progress" role="progressbar" aria-label="Cargando solicitudes HTTP">
+    <div class="global-progress-bar"></div>
+</div>
+}
+
+<header class="topbar">
+    <div class="container topbar-inner">
+        <a routerLink="/accounts" class="brand">
+            <span class="brand-dot"></span>
+            <span>Banca Digital · Cuentas</span>
+            <span class="chip">Angular 22 + Signals</span>
+        </a>
+        <div class="topbar-actions">
+            <button type="button" class="btn" (click)="clearCache()">Limpiar caché</button>
+            <button type="button" class="btn" (click)="resetDemoData()">Restaurar datos</button>
+        </div>
+    </div>
+</header>
+
+<section class="sim-bar">
+    <div class="container sim-inner">
+        <span class="sim-label">Simulador de red (interceptor DI):</span>
+        <div class="sim-buttons">
+            <button
+                type="button"
+                class="btn"
+                [class.btn-active]="simulation.mode() === 'normal'"
+                (click)="setMode('normal')"
+            >
+                Normal
+            </button>
+            <button
+                type="button"
+                class="btn"
+                [class.btn-active]="simulation.mode() === 'slow'"
+                (click)="setMode('slow')"
+            >
+                Latencia 1.2s
+            </button>
+            <button
+                type="button"
+                class="btn"
+                [class.btn-active]="simulation.mode() === 'fail-503'"
+                (click)="setMode('fail-503')"
+            >
+                Error 503 (con retry)
+            </button>
+            <button
+                type="button"
+                class="btn"
+                [class.btn-active]="simulation.mode() === 'fail-401'"
+                (click)="setMode('fail-401')"
+            >
+                Error 401
+            </button>
+        </div>
+    </div>
+</section>
+
+<main class="container main-content">
+    @if (statusNotice(); as notice) {
+    <div class="notice-banner" role="status">{{ notice }}</div>
+    } @if (simulation.lastObservedError(); as err) {
+    <div class="telemetry-banner" role="status">
+        <div>
+            <strong>Observador global (withHttpErrorHandler):</strong>
+            {{ err.code }} ({{ err.status ?? 'RED' }}) — {{ err.message }} @if (err.correlationId) {
+            <span class="meta-ref"> · Ref: {{ err.correlationId }}</span>
+            }
+        </div>
+        <button type="button" class="btn" (click)="simulation.clearError()">Cerrar</button>
+    </div>
+    }
+
+    <router-outlet />
+</main>
