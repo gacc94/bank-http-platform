@@ -23,6 +23,8 @@ const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
     }),
 });
 
+const resolveClientInTestBed = () => TestBed.runInInjectionContext(() => injectPlatformClient());
+
 describe('provideHttpPlatform & DI tokens', () => {
     it('provides a scoped PlatformClient and its bound ApiClient from declarative config', async () => {
         const transport = okTransport({ balance: 1500 });
@@ -103,17 +105,13 @@ describe('provideHttpPlatform & DI tokens', () => {
             providers: [provideHttpPlatform(externalClient, withHttpRetry({ maxAttempts: 2 }))],
         });
 
-        const act = () => TestBed.runInInjectionContext(() => injectPlatformClient());
-
-        expect(act).toThrow('cannot be applied to a pre-constructed PlatformClient');
+        expect(resolveClientInTestBed).toThrow('cannot be applied to a pre-constructed PlatformClient');
     });
 
     it('throws a descriptive error when injectPlatformClient is called without provideHttpPlatform', () => {
         TestBed.configureTestingModule({});
 
-        const act = () => TestBed.runInInjectionContext(() => injectPlatformClient());
-
-        expect(act).toThrow('Add provideHttpPlatform(...) to your application providers');
+        expect(resolveClientInTestBed).toThrow('Add provideHttpPlatform(...) to your application providers');
     });
 
     it('allows using injectApiClient() standalone for all REST verbs without touching the resource cache', async () => {
@@ -149,8 +147,6 @@ describe('provideHttpPlatform & DI tokens', () => {
     });
 
     it('enforces injection context when injectPlatformClient is called outside DI without an explicit injector', () => {
-        const act = () => injectPlatformClient();
-
-        expect(act).toThrow(/NG0203|injection context/i);
+        expect(() => injectPlatformClient()).toThrow(/NG0203|injection context/i);
     });
 });
