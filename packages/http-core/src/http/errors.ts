@@ -29,6 +29,8 @@ export interface HttpErrorOptions {
 // Branded with `Symbol.for` so `isHttpError()` stays reliable across ESM/CJS
 // boundaries or multiple module evaluations where `instanceof` alone can fail.
 const HTTP_ERROR_SYMBOL = Symbol.for('@bank/http-core.http-error');
+const MAX_PLAIN_ERROR_MESSAGE_LENGTH = 200;
+const MARKUP_PREFIX_RE = /^\s*<[!a-z?/]/i;
 
 export class HttpError extends Error {
     readonly [HTTP_ERROR_SYMBOL] = true;
@@ -103,12 +105,27 @@ export function parseRetryAfterMs(headerValue: string | null): number | undefine
 }
 
 /**
- * Extracts a human-readable error message from common REST error envelopes
+ * Extracts a safe, human-readable error message from common REST error envelopes
  * (including RFC 7807 Problem Details `detail`/`title` and `{ message }`).
+ *
+ * Security hardening: raw string bodies are only surfaced in `error.message` when
+ * `contentType` is `text/plain` (or omitted for direct helper calls without HTML
+ * markup) and are truncated to 200 characters so raw HTML error pages or backend
+ * stack traces never leak into UI messages (they remain available in `details`).
  */
-export function extractErrorMessage(payload: unknown, status: number): string {
-    if (typeof payload === 'string' && payload.trim().length > 0) {
-        return payload.trim();
+export function extractErrorMessage(payload: unknown, status: number, contentType?: string | null): string {
+    if (typeof payload === 'string') {
+        const isPlainTextAllowed =
+            contentType === undefined || contentType === null || contentType.toLowerCase().includes('text/plain');
+        const trimmed = payload.trim();
+
+        if (isPlainTextAllowed && trimmed.length > 0 && !MARKUP_PREFIX_RE.test(trimmed)) {
+            return trimmed.length > MAX_PLAIN_ERROR_MESSAGE_LENGTH
+                ? `${trimmed.slice(0, MAX_PLAIN_ERROR_MESSAGE_LENGTH)}…`
+                : trimmed;
+        }
+
+        return `HTTP request failed with status ${status}`;
     }
 
     if (typeof payload === 'object' && payload !== null) {
@@ -133,7 +150,7 @@ export function createHttpStatusError(raw: RawResponse, correlationId: string): 
     return new HttpError({
         code: isServerError ? 'HTTP_SERVER_ERROR' : 'HTTP_CLIENT_ERROR',
         status: raw.status,
-        message: extractErrorMessage(raw.data, raw.status),
+        message: extractErrorMessage(raw.data, raw.status, raw.headers.get('content-type')),
         details: raw.data,
         correlationId,
         retryable: isRetryable,

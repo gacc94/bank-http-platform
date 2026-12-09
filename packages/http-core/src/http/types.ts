@@ -15,7 +15,12 @@ export interface RetryConfig {
     maxAttempts: number;
     /** Base delay in milliseconds before exponential backoff (`baseDelayMs * 2^attempt`). */
     baseDelayMs?: number;
-    /** Upper cap in milliseconds for any single backoff delay (also caps `Retry-After`). */
+    /**
+     * Upper cap in milliseconds for any single backoff delay.
+     * If a server returns a `Retry-After` header exceeding `maxDelayMs` (or the
+     * remaining `deadlineMs`), retries stop immediately instead of violating the
+     * server's rate-limit window.
+     */
     maxDelayMs?: number;
     /**
      * Enables full jitter (`random() * cappedDelay`) on exponential backoff to
@@ -26,8 +31,9 @@ export interface RetryConfig {
      * Explicit opt-in to retry non-idempotent methods such as `POST`.
      * Disabled by default to prevent duplicate banking operations (e.g. double
      * movement registration) when a request times out after reaching the server.
-     * When enabled, `ApiClient` automatically attaches a stable `Idempotency-Key`
-     * header across retry attempts if the caller did not supply one.
+     * When enabled, `ApiClient` automatically attaches a cryptographically random
+     * `Idempotency-Key` header reused across retry attempts if the caller did not
+     * supply one.
      */
     retryOnNonIdempotent?: boolean;
     /** Custom predicate overriding the default transient-error retry check. */
@@ -92,11 +98,15 @@ export interface RequestOptions<TBody = unknown, TData = unknown> {
     headers?: Record<string, string>;
     params?: QueryParams;
     body?: TBody;
-    /** Per-attempt transport timeout in milliseconds. */
+    /**
+     * Per-attempt transport timeout in milliseconds.
+     * Pass `Infinity` or `0` to disable per-attempt timeout.
+     */
     timeoutMs?: number;
     /**
      * Optional total wall-clock budget in milliseconds spanning all retry attempts
      * and backoff waits. Fails with non-retryable `TIMEOUT_ERROR` when exceeded.
+     * Pass `Infinity` or `0` to disable total deadline.
      */
     deadlineMs?: number;
     signal?: AbortSignal;
@@ -133,12 +143,25 @@ export interface ResourceRequest<TBody = unknown> extends Omit<RequestOptions<TB
 export interface HttpClientConfig {
     /** Base URL prepended to relative paths (e.g. `http://localhost:3001/api`). */
     baseUrl?: string;
+    /**
+     * Additional origins permitted when passing absolute URLs to requests.
+     * When `baseUrl` is configured, absolute URLs pointing to any origin outside
+     * `baseUrl`'s origin and `allowedOrigins` are rejected to prevent credential
+     * or auth header leakage.
+     */
+    allowedOrigins?: readonly string[];
     /** Default headers applied to every request (overridable per call). */
     headers?: Record<string, string>;
     /** Default timeout in milliseconds per transport attempt (defaults to `10_000`). */
     timeoutMs?: number;
     /** Optional default total deadline in milliseconds across all retry attempts and backoff sleeps. */
     deadlineMs?: number;
+    /**
+     * Idle garbage-collection duration in milliseconds for unobserved cached
+     * resources in `PlatformClient` (defaults to `300_000` / 5 minutes).
+     * Set to `Infinity` or `0` to disable automatic eviction.
+     */
+    cacheGcTimeMs?: number;
     /** Default Fetch credentials mode (e.g. `'include'` for cross-origin BFF `HttpOnly` cookie sessions). */
     credentials?: RequestCredentials;
     /** Default retry policy for transient errors on idempotent methods. */

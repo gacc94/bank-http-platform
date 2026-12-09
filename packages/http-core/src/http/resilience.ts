@@ -10,11 +10,14 @@ export function isIdempotentMethod(method: HttpMethod): boolean {
 }
 
 /**
- * Computes the bounded backoff delay before the next retry attempt.
+ * Computes the bounded backoff delay before the next retry attempt, or returns
+ * `null` when retrying would violate the server's `Retry-After` window.
  *
- * - Gives priority to server-provided `Retry-After` (`error.retryAfterMs`), capped by `maxDelayMs`.
- * - Otherwise applies capped exponential backoff with optional full jitter (`jitter: true` by default)
- *   to prevent synchronized client retries (*thundering herd*) when a backend recovers.
+ * - If the server sent `Retry-After` (`error.retryAfterMs`) and it exceeds
+ *   `maxDelayMs` or the remaining `deadlineAt` budget, returns `null` so the
+ *   client surfaces the `429`/`503` immediately instead of retrying prematurely.
+ * - Otherwise applies capped exponential backoff with optional full jitter
+ *   (`jitter: true` by default) to prevent *thundering herd* retries.
  */
 export function computeRetryDelayMs(
     error: HttpError,
@@ -22,9 +25,17 @@ export function computeRetryDelayMs(
     baseDelayMs: number,
     maxDelayMs: number,
     jitter: boolean,
-): number {
+    deadlineAt?: number,
+): number | null {
     if (error.retryAfterMs !== undefined) {
-        return Math.min(Math.max(0, error.retryAfterMs), maxDelayMs);
+        const requested = Math.max(0, error.retryAfterMs);
+        if (requested > maxDelayMs) {
+            return null;
+        }
+        if (deadlineAt !== undefined && Date.now() + requested >= deadlineAt) {
+            return null;
+        }
+        return requested;
     }
 
     const exponentialCap = Math.min(Math.max(0, baseDelayMs) * 2 ** attempt, maxDelayMs);
@@ -37,7 +48,7 @@ export function computeRetryDelayMs(
 
 /**
  * Executes an async transport operation with bounded exponential backoff,
- * full jitter, and `Retry-After` header support.
+ * full jitter, and strict `Retry-After` header compliance.
  *
  * Banking safety invariant: non-idempotent methods (`POST`) are never retried
  * unless `retry.retryOnNonIdempotent` is explicitly set to `true`, preventing
@@ -49,6 +60,7 @@ export async function executeWithRetry<T>(
     method: HttpMethod,
     config?: RetryConfig,
     signal?: AbortSignal,
+    deadlineAt?: number,
 ): Promise<T> {
     const maxAttempts = Math.max(0, config?.maxAttempts ?? 0);
     const canRetryMethod = isIdempotentMethod(method) || config?.retryOnNonIdempotent === true;
@@ -77,7 +89,11 @@ export async function executeWithRetry<T>(
                 throw error;
             }
 
-            const delayMs = computeRetryDelayMs(error, attempt, baseDelayMs, maxDelayMs, jitter);
+            const delayMs = computeRetryDelayMs(error, attempt, baseDelayMs, maxDelayMs, jitter, deadlineAt);
+            if (delayMs === null) {
+                throw error;
+            }
+
             attempt += 1;
             await waitWithAbort(delayMs, signal);
         }

@@ -2,6 +2,18 @@ import { hasHeaderCaseInsensitive } from '../utils/headers';
 import { HttpError, isHttpError } from './errors';
 import type { HttpTransport, NormalizedRequest, RawResponse } from './types';
 
+// Maximum safe 32-bit signed integer delay accepted by `setTimeout` (~24.8 days).
+// Passing `Infinity`, `0`, or values above this ceiling overflows `setTimeout` to 1ms.
+const MAX_SAFE_TIMER_MS = 2_147_483_647;
+
+export function isValidTimerMs(ms: number | undefined): ms is number {
+    return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 && ms <= MAX_SAFE_TIMER_MS;
+}
+
+export function isReadableStreamBody(body: unknown): body is ReadableStream {
+    return typeof ReadableStream !== 'undefined' && body instanceof ReadableStream;
+}
+
 function isRawBody(body: unknown): body is BodyInit {
     return (
         typeof body === 'string' ||
@@ -10,9 +22,11 @@ function isRawBody(body: unknown): body is BodyInit {
         body instanceof URLSearchParams ||
         body instanceof ArrayBuffer ||
         ArrayBuffer.isView(body) ||
-        (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream)
+        isReadableStreamBody(body)
     );
 }
+
+type FetchRequestInitWithDuplex = RequestInit & { duplex?: 'half' };
 
 /**
  * Default `HttpTransport` implementation backed by the standard Web `fetch` API
@@ -52,10 +66,12 @@ export class FetchTransport implements HttpTransport {
             request.signal.addEventListener('abort', onExternalAbort, { once: true });
         }
 
-        const timeoutHandle = setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-        }, request.timeoutMs);
+        const timeoutHandle = isValidTimerMs(request.timeoutMs)
+            ? setTimeout(() => {
+                  timedOut = true;
+                  controller.abort();
+              }, request.timeoutMs)
+            : undefined;
 
         try {
             const hasBody = request.body !== undefined && request.method !== 'GET';
@@ -94,14 +110,18 @@ export class FetchTransport implements HttpTransport {
                 }
             }
 
-            const fetchFn = this.fetchImpl;
-            const response = await fetchFn(request.url, {
+            const init: FetchRequestInitWithDuplex = {
                 method: request.method,
                 headers,
                 body: serializedBody,
                 signal: controller.signal,
                 ...(request.credentials ? { credentials: request.credentials } : {}),
-            });
+                // Chrome and Node/undici require `duplex: 'half'` when streaming a ReadableStream body.
+                ...(isReadableStreamBody(serializedBody) ? { duplex: 'half' } : {}),
+            };
+
+            const fetchFn = this.fetchImpl;
+            const response = await fetchFn(request.url, init);
 
             // Non-OK responses (e.g. a gateway 502/503 returning HTML with a misleading
             // `application/json` header) are parsed leniently so HTTP status classification
@@ -147,7 +167,9 @@ export class FetchTransport implements HttpTransport {
                 cause: error,
             });
         } finally {
-            clearTimeout(timeoutHandle);
+            if (timeoutHandle !== undefined) {
+                clearTimeout(timeoutHandle);
+            }
             request.signal?.removeEventListener('abort', onExternalAbort);
         }
     }

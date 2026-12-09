@@ -1,6 +1,8 @@
 import { bindAbortSignalToClient, createApiClient, unwrapResponseData } from '../http/api-client';
 import { HttpError, isHttpError } from '../http/errors';
+import { isValidTimerMs } from '../http/transport';
 import type { ApiClient, HttpClientConfig, ResourceRequest, UnwrapHttpResponse } from '../http/types';
+import type { Listener } from '../primitives/subscribable';
 import {
     deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
@@ -12,11 +14,138 @@ import {
     type ResourceKey,
 } from './key';
 import { Mutation, type MutationCallbacks } from './mutation';
-import { Resource } from './resource';
+import { IDLE_RESOURCE_STATE, Resource, type ResourceState } from './resource';
+
+const DEFAULT_CACHE_GC_TIME_MS = 5 * 60_000;
+
+interface RawResponseEnvelope {
+    readonly data: unknown;
+    readonly status: number;
+    readonly correlationId: string;
+}
 
 interface ResourceEntry {
     readonly key: NormalizedResourceKey;
     readonly resource: Resource<unknown>;
+    readonly isEnvelope: boolean;
+    defaultView?: Resource<unknown>;
+    readonly parsedViews?: WeakMap<(value: unknown) => unknown, Resource<unknown>>;
+    gcTimer?: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Lightweight observer-side view over a shared raw `Resource<RawResponseEnvelope>`.
+ *
+ * Allows multiple consumers requesting the same URL with different `parse`
+ * mappers (e.g. `toAccountCard` vs `toAccountDetail`) to share a single cached
+ * raw network request without overwriting each other's transformed data.
+ */
+class ParsedResourceView<TData> {
+    private readonly source: Resource<RawResponseEnvelope>;
+    private readonly parse?: (value: unknown) => TData;
+    private lastSourceSnapshot: ResourceState<RawResponseEnvelope> | undefined;
+    private cachedSnapshot: ResourceState<TData> = IDLE_RESOURCE_STATE;
+
+    constructor(source: Resource<RawResponseEnvelope>, parse?: (value: unknown) => TData) {
+        this.source = source;
+        this.parse = parse;
+    }
+
+    readonly subscribe = (listener: Listener): (() => void) => this.source.subscribe(listener);
+
+    get hasObservers(): boolean {
+        return this.source.hasObservers;
+    }
+
+    readonly getSnapshot = (): ResourceState<TData> => {
+        const sourceSnap = this.source.getSnapshot();
+        if (sourceSnap === this.lastSourceSnapshot) {
+            return this.cachedSnapshot;
+        }
+        this.lastSourceSnapshot = sourceSnap;
+
+        if (sourceSnap.data === undefined) {
+            this.cachedSnapshot = Object.freeze({
+                status: sourceSnap.status,
+                data: undefined,
+                error: sourceSnap.error,
+                isFetching: sourceSnap.isFetching,
+            });
+            return this.cachedSnapshot;
+        }
+
+        if (!this.parse) {
+            this.cachedSnapshot = Object.freeze({
+                status: sourceSnap.status,
+                data: sourceSnap.data.data as TData,
+                error: sourceSnap.error,
+                isFetching: sourceSnap.isFetching,
+            });
+            return this.cachedSnapshot;
+        }
+
+        try {
+            const parsed = this.parse(sourceSnap.data.data);
+            this.cachedSnapshot = Object.freeze({
+                status: sourceSnap.status,
+                data: parsed,
+                error: sourceSnap.error,
+                isFetching: sourceSnap.isFetching,
+            });
+            return this.cachedSnapshot;
+        } catch (error) {
+            const parseError = isHttpError(error)
+                ? error
+                : new HttpError({
+                      code: 'PARSE_ERROR',
+                      status: sourceSnap.data.status,
+                      correlationId: sourceSnap.data.correlationId,
+                      message:
+                          error instanceof Error && error.message ? error.message : 'Failed to parse response payload',
+                      retryable: false,
+                      cause: error,
+                  });
+            this.cachedSnapshot = Object.freeze({
+                status: 'error',
+                data: undefined,
+                error: parseError,
+                isFetching: sourceSnap.isFetching,
+            });
+            return this.cachedSnapshot;
+        }
+    };
+
+    setFetcher(): void {
+        // Shared declarative views delegate fetching to the underlying raw resource.
+    }
+
+    async fetch(options?: { force?: boolean }): Promise<TData | undefined> {
+        const envelope = await this.source.fetch(options);
+        if (envelope === undefined) {
+            return undefined;
+        }
+        const snap = this.getSnapshot();
+        return snap.status === 'error' ? undefined : snap.data;
+    }
+
+    refetch(): Promise<TData | undefined> {
+        return this.fetch({ force: true });
+    }
+
+    fetchIfIdle(): Promise<TData | undefined> | undefined {
+        if (this.source.getSnapshot().status === 'idle') {
+            return this.fetch();
+        }
+        return undefined;
+    }
+
+    cancel(): void {
+        this.source.cancel();
+    }
+
+    reset(): void {
+        this.source.reset();
+    }
 }
 
 /**
@@ -25,8 +154,8 @@ interface ResourceEntry {
 export interface PlatformResourceOptions<TData = unknown> {
     /**
      * Optional mapper or schema validator (e.g. a pure DTO mapper or a schema
-     * `.parse` function) applied to the unwrapped response payload. Failures
-     * are normalized to `HttpError` with `code: 'PARSE_ERROR'` preserving
+     * `.parse` function) applied per observer over the shared raw response payload.
+     * Failures are normalized to `HttpError` with `code: 'PARSE_ERROR'` preserving
      * response `status` and `correlationId`.
      */
     readonly parse?: (value: unknown) => TData;
@@ -84,6 +213,15 @@ export type PlatformMutationConfig<TVars, TResult> =
     | PlatformRequestMutationConfig<TVars, TResult>
     | PlatformFnMutationConfig<TVars, TResult>;
 
+export interface PlatformClientOptions {
+    /**
+     * Idle garbage-collection duration in milliseconds after a cached resource
+     * loses its last observer (defaults to `300_000` / 5 minutes).
+     * Set to `Infinity` or `0` to disable automatic eviction.
+     */
+    readonly gcTimeMs?: number;
+}
+
 // Branded with `Symbol.for` so `isPlatformClient()` stays safe across dual
 // ESM/CJS builds or independent adapter bundles.
 const PLATFORM_CLIENT_SYMBOL = Symbol.for('@bank/http-core.platform-client');
@@ -95,24 +233,37 @@ const PLATFORM_CLIENT_SYMBOL = Symbol.for('@bank/http-core.platform-client');
  * Never instantiated as a module-level singleton so independent microfrontends
  * or SSR requests never leak data across user sessions.
  *
- * Cache lifecycle: resources remain cached until invalidated via `invalidate(prefix)`
- * (which evicts unobserved entries) or purged via `clear()` (recommended on logout,
- * session switch, or when leaving workflows with many dynamic detail keys).
+ * Cache lifecycle:
+ * - Declarative resources cache the raw payload once and apply each consumer's
+ *   `parse` mapper independently, preventing parser collisions across views.
+ * - Unobserved resources are automatically garbage-collected after `gcTimeMs`
+ *   (5 minutes by default) so sensitive banking payloads do not linger in memory.
+ * - `invalidate(prefix)` refetches observed entries and evicts inactive ones.
+ * - `clear()` cancels all active requests, cancels GC timers, and purges memory
+ *   immediately (recommended on logout or session switch).
  */
 export class PlatformClient {
     readonly [PLATFORM_CLIENT_SYMBOL] = true;
     readonly http: ApiClient;
+    private readonly gcTimeMs: number;
     private readonly resources = new Map<string, ResourceEntry>();
 
-    constructor(httpOrConfig: ApiClient | HttpClientConfig = {}) {
-        this.http = isApiClient(httpOrConfig) ? httpOrConfig : createApiClient(httpOrConfig);
+    constructor(httpOrConfig: ApiClient | HttpClientConfig = {}, options?: PlatformClientOptions) {
+        if (isApiClient(httpOrConfig)) {
+            this.http = httpOrConfig;
+            this.gcTimeMs = options?.gcTimeMs ?? DEFAULT_CACHE_GC_TIME_MS;
+        } else {
+            this.http = createApiClient(httpOrConfig);
+            this.gcTimeMs = options?.gcTimeMs ?? httpOrConfig.cacheGcTimeMs ?? DEFAULT_CACHE_GC_TIME_MS;
+        }
     }
 
     /**
      * Declarative resource: accepts a URL string or a `ResourceRequest`
      * (`{ url, params, headers, method, credentials, ... }`) with optional
      * `parse` mapper/validator. Automatically derives a collision-free cache
-     * key, manages `AbortSignal` cancellation, and unwraps `response.data`.
+     * key, shares raw fetches across distinct parsers, manages `AbortSignal`
+     * cancellation, and unwraps `response.data`.
      */
     resource<TData = unknown>(
         request: string | ResourceRequest,
@@ -131,9 +282,6 @@ export class PlatformClient {
         keyOrRequest: TKey | ResourceRequest,
         fetcherOrOptions?: PlatformResourceFetcher<TData, TKey> | PlatformResourceOptions<TData>,
     ): Resource<TData> {
-        let normalizedKey: NormalizedResourceKey;
-        let boundFetcher: (signal: AbortSignal) => Promise<TData>;
-
         if (typeof fetcherOrOptions === 'function') {
             if (isResourceRequest(keyOrRequest)) {
                 throw new TypeError(
@@ -142,16 +290,37 @@ export class PlatformClient {
             }
             const fetcher = fetcherOrOptions;
             const key = keyOrRequest;
-            normalizedKey = normalizeResourceKey(key);
+            const normalizedKey = normalizeResourceKey(key);
             // Snapshot independently from `normalizedKey` so a fetcher mutating
             // its key argument can never corrupt the cache entry's stored key.
             const fetcherKey = (typeof key === 'string' ? key : normalizeResourceKey(key)) as TKey;
-            boundFetcher = async (signal: AbortSignal) => {
+            const boundFetcher = async (signal: AbortSignal) => {
                 const scopedHttp = bindAbortSignalToClient(this.http, signal);
                 const result = await fetcher(scopedHttp, fetcherKey, signal);
                 return unwrapResponseData(result) as TData;
             };
-        } else if (typeof keyOrRequest === 'string' || isResourceRequest(keyOrRequest)) {
+
+            const hash = hashResourceKey(normalizedKey);
+            const existing = this.resources.get(hash);
+            if (existing && !existing.isEnvelope) {
+                const typed = existing.resource as Resource<TData>;
+                typed.setFetcher(boundFetcher);
+                return typed;
+            }
+
+            if (existing) {
+                this.clearGcTimer(existing);
+            }
+            const created = new Resource<TData>(boundFetcher, this.createLifecycleHooks(hash));
+            this.resources.set(hash, {
+                key: normalizedKey,
+                resource: created as Resource<unknown>,
+                isEnvelope: false,
+            });
+            return created;
+        }
+
+        if (typeof keyOrRequest === 'string' || isResourceRequest(keyOrRequest)) {
             const parse = fetcherOrOptions?.parse;
             const requestDescriptor: ResourceRequest =
                 typeof keyOrRequest === 'string' ? { url: keyOrRequest } : snapshotResourceRequest(keyOrRequest);
@@ -166,30 +335,66 @@ export class PlatformClient {
                 typeof keyOrRequest === 'string'
                     ? deriveResourceKeyFromUrl(requestDescriptor.url)
                     : deriveResourceKeyFromRequest(requestDescriptor);
-            normalizedKey = normalizeResourceKey(derivedKey);
+            const normalizedKey = normalizeResourceKey(derivedKey);
+            const hash = hashResourceKey(normalizedKey);
 
-            boundFetcher = async (signal: AbortSignal) =>
-                executeResourceRequest<TData>(this.http, requestDescriptor, signal, parse);
-        } else {
-            throw new TypeError(
-                'PlatformClient.resource() requires a fetcher function when using a tuple ResourceKey.',
-            );
+            const rawFetcher = async (signal: AbortSignal): Promise<RawResponseEnvelope> => {
+                const response = await this.http.request<unknown>(
+                    requestDescriptor.method ?? 'GET',
+                    requestDescriptor.url,
+                    {
+                        params: requestDescriptor.params,
+                        headers: requestDescriptor.headers,
+                        body: requestDescriptor.body,
+                        timeoutMs: requestDescriptor.timeoutMs,
+                        deadlineMs: requestDescriptor.deadlineMs,
+                        credentials: requestDescriptor.credentials,
+                        retry: requestDescriptor.retry,
+                        loadingKey: requestDescriptor.loadingKey,
+                        trackLoading: requestDescriptor.trackLoading,
+                        signal,
+                    },
+                );
+                return {
+                    data: response.data,
+                    status: response.status,
+                    correlationId: response.correlationId,
+                };
+            };
+
+            let entry = this.resources.get(hash);
+            if (!entry || !entry.isEnvelope) {
+                if (entry) {
+                    this.clearGcTimer(entry);
+                }
+                const rawResource = new Resource<RawResponseEnvelope>(rawFetcher, this.createLifecycleHooks(hash));
+                entry = {
+                    key: normalizedKey,
+                    resource: rawResource as Resource<unknown>,
+                    isEnvelope: true,
+                    parsedViews: new WeakMap(),
+                };
+                this.resources.set(hash, entry);
+            } else {
+                (entry.resource as Resource<RawResponseEnvelope>).setFetcher(rawFetcher);
+            }
+
+            const rawResource = entry.resource as Resource<RawResponseEnvelope>;
+            if (!parse) {
+                entry.defaultView ??= new ParsedResourceView<unknown>(rawResource) as unknown as Resource<unknown>;
+                return entry.defaultView as Resource<TData>;
+            }
+
+            const parserKey = parse as (value: unknown) => unknown;
+            let view = entry.parsedViews?.get(parserKey);
+            if (!view) {
+                view = new ParsedResourceView<TData>(rawResource, parse) as unknown as Resource<unknown>;
+                entry.parsedViews?.set(parserKey, view);
+            }
+            return view as Resource<TData>;
         }
 
-        const hash = hashResourceKey(normalizedKey);
-        const existing = this.resources.get(hash);
-        if (existing) {
-            const typed = existing.resource as Resource<TData>;
-            typed.setFetcher(boundFetcher);
-            return typed;
-        }
-
-        const created = new Resource<TData>(boundFetcher);
-        this.resources.set(hash, {
-            key: normalizedKey,
-            resource: created as Resource<unknown>,
-        });
-        return created;
+        throw new TypeError('PlatformClient.resource() requires a fetcher function when using a tuple ResourceKey.');
     }
 
     /**
@@ -252,6 +457,7 @@ export class PlatformClient {
                 // Force a fresh request rather than deduplicating onto a pre-mutation in-flight fetch.
                 refetchPromises.push(entry.resource.refetch());
             } else {
+                this.clearGcTimer(entry);
                 entry.resource.cancel();
                 this.resources.delete(hash);
             }
@@ -261,20 +467,59 @@ export class PlatformClient {
     }
 
     /**
-     * Cancels all in-flight requests and purges every cached resource.
-     * Essential in banking applications on user logout or session switch so
-     * previous account or movement data is never retained in memory.
+     * Cancels all in-flight requests, clears pending GC timers, and purges every
+     * cached resource. Essential in banking applications on user logout or session
+     * switch so previous account or movement data is never retained in memory.
      */
     clear(): void {
         for (const entry of this.resources.values()) {
+            this.clearGcTimer(entry);
             entry.resource.reset();
         }
         this.resources.clear();
     }
+
+    private createLifecycleHooks(hash: string) {
+        return {
+            onObserverAttached: () => {
+                const entry = this.resources.get(hash);
+                if (entry) {
+                    this.clearGcTimer(entry);
+                }
+            },
+            onAllObserversDetached: () => {
+                const entry = this.resources.get(hash);
+                if (!entry || !isValidTimerMs(this.gcTimeMs)) {
+                    return;
+                }
+                this.clearGcTimer(entry);
+                const timer = setTimeout(() => {
+                    entry.gcTimer = undefined;
+                    if (!entry.resource.hasObservers && this.resources.get(hash) === entry) {
+                        entry.resource.reset();
+                        this.resources.delete(hash);
+                    }
+                }, this.gcTimeMs);
+                // Prevent idle cache eviction timers from keeping Node/SSR or test workers alive.
+                (timer as { unref?: () => void }).unref?.();
+                entry.gcTimer = timer;
+            },
+        };
+    }
+
+    private clearGcTimer(entry: ResourceEntry): void {
+        if (entry.gcTimer !== undefined) {
+            clearTimeout(entry.gcTimer);
+            entry.gcTimer = undefined;
+        }
+    }
 }
 
-export function createPlatformClient(httpOrConfig: ApiClient | HttpClientConfig = {}): PlatformClient {
-    return new PlatformClient(httpOrConfig);
+export function createPlatformClient(
+    httpOrConfig: ApiClient | HttpClientConfig = {},
+    options?: PlatformClientOptions,
+): PlatformClient {
+    return new PlatformClient(httpOrConfig, options);
 }
 
 export function isPlatformClient(value: unknown): value is PlatformClient {
@@ -316,6 +561,7 @@ async function executeResourceRequest<TData>(
         headers: request.headers,
         body: request.body,
         timeoutMs: request.timeoutMs,
+        deadlineMs: request.deadlineMs,
         credentials: request.credentials,
         retry: request.retry,
         loadingKey: request.loadingKey,

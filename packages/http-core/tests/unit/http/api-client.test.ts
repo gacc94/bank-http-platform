@@ -519,12 +519,11 @@ describe('createApiClient', () => {
         expect({ abortedBefore, abortedAfter }).toEqual({ abortedBefore: false, abortedAfter: true });
     });
 
-    it('injects a stable Idempotency-Key across retry attempts when retryOnNonIdempotent is enabled on POST', async () => {
+    it('injects a cryptographically unique Idempotency-Key reused across retries of one POST even when correlationIdFactory is constant', async () => {
         const seenKeys: Array<string | undefined> = [];
-        let idSeq = 0;
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
-            correlationIdFactory: () => `id-${++idSeq}`,
+            correlationIdFactory: () => 'fixed-session-trace',
             retry: { maxAttempts: 1, baseDelayMs: 0, retryOnNonIdempotent: true },
             transport: {
                 send: async (req) => {
@@ -538,15 +537,18 @@ describe('createApiClient', () => {
         });
 
         await client.post('/movements', { amount: 100 });
+        await client.post('/movements', { amount: 200 });
 
         expect({
             attemptCount: seenKeys.length,
-            firstKey: seenKeys[0],
-            sameKeyAcrossRetries: seenKeys[0] === seenKeys[1],
+            sameKeyWithinRetries: seenKeys[0] === seenKeys[1],
+            distinctKeysAcrossOperations: seenKeys[0] !== seenKeys[2],
+            notCorrelationId: seenKeys[0] !== 'fixed-session-trace',
         }).toEqual({
-            attemptCount: 2,
-            firstKey: 'id-2',
-            sameKeyAcrossRetries: true,
+            attemptCount: 3,
+            sameKeyWithinRetries: true,
+            distinctKeysAcrossOperations: true,
+            notCorrelationId: true,
         });
     });
 
@@ -705,6 +707,74 @@ describe('createApiClient', () => {
                 retryable: false,
             }),
             onErrorCalls: 1,
+        });
+    });
+
+    it('rejects untrusted cross-origin absolute URLs before dispatching transport to prevent header leakage', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            headers: { Authorization: 'Bearer secret-token' },
+            transport,
+        });
+
+        const error = await client.get('https://evil.example/steal').catch((err: unknown) => err);
+
+        expect({ error, sendCalls: (transport.send as ReturnType<typeof vi.fn>).mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'UNKNOWN_ERROR' }),
+            sendCalls: 0,
+        });
+    });
+
+    it('allows cross-origin absolute URLs explicitly listed in config.allowedOrigins', async () => {
+        const transport = okTransport({ healthy: true });
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            allowedOrigins: ['https://status.bank.local'],
+            transport,
+        });
+
+        const res = await client.get<{ healthy: boolean }>('https://status.bank.local/health');
+
+        expect(res.data).toEqual({ healthy: true });
+    });
+
+    it('treats deadlineMs: Infinity as no total deadline instead of timing out immediately', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            deadlineMs: Number.POSITIVE_INFINITY,
+            transport: {
+                send: async () => {
+                    await new Promise((resolve) => setTimeout(resolve, 15));
+                    return { status: 200, ok: true, headers: new Headers(), data: { ok: true } };
+                },
+            },
+        });
+
+        const res = await client.get<{ ok: boolean }>('/accounts');
+
+        expect(res.data).toEqual({ ok: true });
+    });
+
+    it('disables retries automatically for single-use ReadableStream request bodies', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
+            status: 503,
+            ok: false,
+            headers: new Headers(),
+            data: null,
+        });
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            retry: { maxAttempts: 2, baseDelayMs: 0, retryOnNonIdempotent: true },
+            transport: { send },
+        });
+        const stream = new ReadableStream();
+
+        const error = await client.post('/uploads', stream).catch((err: unknown) => err);
+
+        expect({ error, attempts: send.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ status: 503 }),
+            attempts: 1,
         });
     });
 });

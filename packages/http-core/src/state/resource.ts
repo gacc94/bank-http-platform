@@ -24,6 +24,11 @@ export const IDLE_RESOURCE_STATE: ResourceState<never> = Object.freeze({
     isFetching: false,
 });
 
+export interface ResourceLifecycleHooks {
+    readonly onObserverAttached?: () => void;
+    readonly onAllObserversDetached?: () => void;
+}
+
 /**
  * Framework-agnostic async state machine for read operations (`GET`).
  *
@@ -39,10 +44,22 @@ export class Resource<TData> extends Subscribable {
     private inflight: Promise<TData | undefined> | undefined;
     private activeController: AbortController | undefined;
     private requestVersion = 0;
+    private readonly lifecycle?: ResourceLifecycleHooks;
 
-    constructor(fetcher: ResourceFetcher<TData>) {
+    constructor(fetcher: ResourceFetcher<TData>, lifecycle?: ResourceLifecycleHooks) {
         super();
         this.fetcher = fetcher;
+        this.lifecycle = lifecycle;
+    }
+
+    protected override onSubscribe(): void {
+        this.lifecycle?.onObserverAttached?.();
+    }
+
+    protected override onUnsubscribe(): void {
+        if (!this.hasObservers) {
+            this.lifecycle?.onAllObserversDetached?.();
+        }
     }
 
     readonly getSnapshot = (): ResourceState<TData> => this.state;

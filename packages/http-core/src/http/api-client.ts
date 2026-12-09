@@ -4,14 +4,27 @@ import { createHttpStatusError, HttpError, isHttpError, normalizeUnknownError } 
 import { InterceptorManager, runInterceptorPipeline } from './interceptors';
 import { LoadingManager } from './loading-manager';
 import { executeWithRetry, isIdempotentMethod } from './resilience';
-import { FetchTransport } from './transport';
+import { FetchTransport, isReadableStreamBody, isValidTimerMs } from './transport';
 import type { ApiClient, HttpClientConfig, HttpMethod, HttpResponse, NormalizedRequest, RequestOptions } from './types';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
-function defaultCorrelationId(): string {
+/**
+ * Generates a cryptographically random UUIDv4 using Web Crypto (`randomUUID` or
+ * `getRandomValues`). Used for `Idempotency-Key` so it can never be weakened or
+ * collided by a custom `correlationIdFactory`.
+ */
+function generateCryptoUuid(): string {
     if (typeof globalThis.crypto?.randomUUID === 'function') {
         return globalThis.crypto.randomUUID();
+    }
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        globalThis.crypto.getRandomValues(bytes);
+        bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+        bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     }
     return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -25,7 +38,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
     const transport = config.transport ?? new FetchTransport();
     const loading = new LoadingManager();
     const interceptors = new InterceptorManager(config.interceptors);
-    const createCorrelationId = config.correlationIdFactory ?? defaultCorrelationId;
+    const createCorrelationId = config.correlationIdFactory ?? generateCryptoUuid;
 
     async function request<TData, TBody = unknown>(
         method: HttpMethod,
@@ -43,7 +56,10 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             const loadingKey = options.loadingKey ?? normalizeRoutePath(path);
             stopLoading = options.trackLoading === false ? undefined : loading.start(loadingKey);
 
-            const effectiveRetry = options.retry === false ? undefined : (options.retry ?? config.retry);
+            // ReadableStream bodies are single-use and cannot be replayed across retry attempts.
+            const hasStreamBody = isReadableStreamBody(options.body);
+            const effectiveRetry =
+                hasStreamBody || options.retry === false ? undefined : (options.retry ?? config.retry);
             const effectiveDeadlineMs = options.deadlineMs ?? config.deadlineMs;
 
             const mergedHeaders = mergeHeaders(
@@ -58,8 +74,9 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             correlationId = getHeaderCaseInsensitive(mergedHeaders, 'x-correlation-id') ?? correlationId;
 
             // Banking safety: when retrying a non-idempotent operation (e.g. POST) is
-            // explicitly enabled, guarantee a stable `Idempotency-Key` header across all
-            // retry attempts so the backend can deduplicate safely.
+            // explicitly enabled, guarantee a cryptographically unique `Idempotency-Key`
+            // reused across all retry attempts of this operation (never derived from
+            // `correlationIdFactory`, which callers may customize to a session/constant ID).
             if (
                 !isIdempotentMethod(method) &&
                 effectiveRetry &&
@@ -67,11 +84,13 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 effectiveRetry.retryOnNonIdempotent === true &&
                 !hasHeaderCaseInsensitive(mergedHeaders, 'idempotency-key')
             ) {
-                mergedHeaders['Idempotency-Key'] = createCorrelationId();
+                mergedHeaders['Idempotency-Key'] = generateCryptoUuid();
             }
 
             let effectiveSignal = options.signal;
-            if (effectiveDeadlineMs !== undefined && effectiveDeadlineMs > 0) {
+            let deadlineAt: number | undefined;
+            if (isValidTimerMs(effectiveDeadlineMs)) {
+                deadlineAt = Date.now() + effectiveDeadlineMs;
                 const deadlineController = new AbortController();
                 deadlineTimer = setTimeout(() => {
                     deadlineTimedOut = true;
@@ -82,9 +101,13 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                     : deadlineController.signal;
             }
 
+            const resolvedUrl = buildRequestUrl(config.baseUrl, path, options.params, {
+                allowedOrigins: config.allowedOrigins,
+            });
+
             const initialRequest: NormalizedRequest = {
                 method,
-                url: buildRequestUrl(config.baseUrl, path, options.params),
+                url: resolvedUrl,
                 headers: mergedHeaders,
                 body: options.body,
                 timeoutMs: options.timeoutMs ?? config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
@@ -123,6 +146,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                         requestWithId.method,
                         effectiveRetry,
                         requestWithId.signal,
+                        deadlineAt,
                     );
 
                     return {

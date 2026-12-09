@@ -74,7 +74,6 @@ describe('FetchTransport', () => {
         ['URLSearchParams', () => new URLSearchParams({ accountId: 'acc-1', type: 'DEBIT' })],
         ['ArrayBuffer', () => new ArrayBuffer(8)],
         ['Uint8Array (ArrayBufferView)', () => new Uint8Array([1, 2, 3])],
-        ['ReadableStream', () => new ReadableStream()],
     ])(
         'passes raw %s body directly without JSON serialization or overriding Content-Type',
         async (_label, makeBody) => {
@@ -93,6 +92,20 @@ describe('FetchTransport', () => {
             });
         },
     );
+
+    it('passes ReadableStream bodies with duplex: half required by Fetch runtimes', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+        const transport = new FetchTransport(fetchMock);
+        const stream = new ReadableStream();
+
+        await transport.send(createRequest({ method: 'POST', body: stream }));
+
+        expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+            body: stream,
+            duplex: 'half',
+            headers: { Accept: 'application/json' },
+        });
+    });
 
     it('returns null data for 204 No Content and empty response bodies', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
@@ -283,4 +296,22 @@ describe('FetchTransport', () => {
 
         expect({ ok: result.ok, data: result.data }).toEqual({ ok: true, data: { ok: true } });
     });
+
+    it.each([Number.POSITIVE_INFINITY, 0, 3_000_000_000])(
+        'disables the per-attempt timer safely without immediate timeout when timeoutMs is %s',
+        async (timeoutMs) => {
+            const fetchMock = vi.fn<typeof fetch>(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 15));
+                return new Response(JSON.stringify({ ok: true }), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                });
+            });
+            const transport = new FetchTransport(fetchMock);
+
+            const result = await transport.send(createRequest({ timeoutMs }));
+
+            expect({ ok: result.ok, data: result.data }).toEqual({ ok: true, data: { ok: true } });
+        },
+    );
 });

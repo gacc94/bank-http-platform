@@ -3,7 +3,7 @@ export { Subscribable, type Listener } from './primitives/subscribable';
 
 // Utils
 export { mergeHeaders } from './utils/headers';
-export { buildRequestUrl, normalizeRoutePath } from './utils/url';
+export { buildRequestUrl, encodePath, normalizeRoutePath, type BuildRequestUrlOptions } from './utils/url';
 
 // HTTP layer
 export { bindAbortSignalToClient, createApiClient, isHttpResponse, unwrapResponseData } from './http/api-client';
@@ -65,6 +65,7 @@ export {
     PlatformClient,
     createPlatformClient,
     isPlatformClient,
+    type PlatformClientOptions,
     type PlatformFnMutationConfig,
     type PlatformMutationConfig,
     type PlatformMutationOptions,

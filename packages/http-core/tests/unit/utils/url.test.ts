@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildRequestUrl, normalizeRoutePath } from '../../../src/index';
+import { buildRequestUrl, encodePath, normalizeRoutePath } from '../../../src/index';
+
+describe('encodePath', () => {
+    it('URI-encodes every interpolated segment to neutralize path traversal characters', () => {
+        const maliciousId = '../admin?role=super';
+
+        const safe = encodePath`/accounts/${maliciousId}/details`;
+
+        expect(safe).toBe('/accounts/..%2Fadmin%3Frole%3Dsuper/details');
+    });
+});
 
 describe('normalizeRoutePath', () => {
     it.each([
@@ -69,11 +79,53 @@ describe('buildRequestUrl', () => {
         expect(url).toBe('http://localhost:3001/api/accounts?page=3&active=1');
     });
 
-    it('preserves absolute path URLs without prepending baseUrl', () => {
+    it('allows same-origin absolute URLs matching baseUrl origin', () => {
+        const sameOriginUrl = 'http://localhost:3001/v2/health';
+
+        const url = buildRequestUrl('http://localhost:3001/api', sameOriginUrl);
+
+        expect(url).toBe('http://localhost:3001/v2/health');
+    });
+
+    it('allows foreign absolute URLs when explicitly permitted via allowedOrigins', () => {
         const externalUrl = 'https://other.test/health';
 
-        const url = buildRequestUrl('http://localhost:3001/api', externalUrl);
+        const url = buildRequestUrl('http://localhost:3001/api', externalUrl, undefined, {
+            allowedOrigins: ['https://other.test'],
+        });
 
         expect(url).toBe('https://other.test/health');
+    });
+
+    it('rejects foreign absolute URLs whose origin is not in baseUrl or allowedOrigins', () => {
+        const untrustedUrl = 'https://evil.example/steal';
+
+        const act = () => buildRequestUrl('http://localhost:3001/api', untrustedUrl);
+
+        expect(act).toThrow('is not allowed');
+    });
+
+    it('rejects protocol-relative URLs even when baseUrl is omitted', () => {
+        const protocolRelative = '//evil.example/steal';
+
+        const act = () => buildRequestUrl(undefined, protocolRelative);
+
+        expect(act).toThrow('Protocol-relative');
+    });
+
+    it('rejects unencoded dot-segment path traversal in request paths', () => {
+        const traversalPath = '/accounts/../admin';
+
+        const act = () => buildRequestUrl('http://localhost:3001/api', traversalPath);
+
+        expect(act).toThrow('Path traversal');
+    });
+
+    it('rejects non-HTTP(S) URL schemes such as javascript:', () => {
+        const unsafeScheme = 'javascript:alert(1)';
+
+        const act = () => buildRequestUrl('http://localhost:3001/api', unsafeScheme);
+
+        expect(act).toThrow('Unsupported request URL scheme');
     });
 });

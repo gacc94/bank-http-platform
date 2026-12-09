@@ -19,6 +19,16 @@ const dummyTransport: HttpTransport = {
     }),
 };
 
+const toAccountCard = (raw: unknown) => {
+    const dto = raw as { id: string; alias: string };
+    return { id: dto.id, title: dto.alias };
+};
+
+const toAccountDetail = (raw: unknown) => {
+    const dto = raw as { id: string; balance: number; iban: string };
+    return { id: dto.id, balance: dto.balance, iban: dto.iban };
+};
+
 describe('createPlatformClient & isPlatformClient', () => {
     it('creates a branded PlatformClient from declarative config', () => {
         const client = createPlatformClient({ transport: dummyTransport });
@@ -409,6 +419,84 @@ describe('PlatformClient resource cache & invalidation', () => {
         expect({ result, request: send.mock.calls[0]?.[0] }).toEqual({
             result: { id: 'mov-9' },
             request: expect.objectContaining({ method: 'DELETE' }),
+        });
+    });
+
+    it('shares one raw network fetch across consumers using distinct parse mappers without overwriting each other', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async () => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: { id: 'acc-1', alias: 'Cuenta Sueldo', balance: 4500, iban: 'PE-001' },
+        }));
+        const client = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
+        const cardResource = client.resource('/accounts/acc-1', { parse: toAccountCard });
+        const detailResource = client.resource('/accounts/acc-1', { parse: toAccountDetail });
+
+        await Promise.all([cardResource.fetch(), detailResource.fetch()]);
+
+        expect({
+            networkCalls: send.mock.calls.length,
+            cardData: cardResource.getSnapshot().data,
+            detailData: detailResource.getSnapshot().data,
+        }).toEqual({
+            networkCalls: 1,
+            cardData: { id: 'acc-1', title: 'Cuenta Sueldo' },
+            detailData: { id: 'acc-1', balance: 4500, iban: 'PE-001' },
+        });
+    });
+
+    it('garbage-collects unobserved cached resources automatically after gcTimeMs', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async () => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: ['acc-1'],
+        }));
+        const client = createPlatformClient({
+            baseUrl: 'http://bank.local/api',
+            cacheGcTimeMs: 25,
+            transport: { send },
+        });
+        const first = client.resource<string[]>('/accounts');
+        const unsubscribe = first.subscribe(() => {});
+        await first.fetch();
+
+        unsubscribe();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const afterGc = client.resource<string[]>('/accounts');
+
+        expect({
+            previousStatus: first.getSnapshot().status,
+            evictedFromCache: afterGc !== first,
+        }).toEqual({
+            previousStatus: 'idle',
+            evictedFromCache: true,
+        });
+    });
+
+    it('cancels pending cache garbage collection when a new observer subscribes before gcTimeMs elapses', async () => {
+        const client = createPlatformClient({
+            baseUrl: 'http://bank.local/api',
+            cacheGcTimeMs: 40,
+            transport: dummyTransport,
+        });
+        const first = client.resource<unknown[]>('/accounts');
+        const unsubFirst = first.subscribe(() => {});
+        await first.fetch();
+
+        unsubFirst();
+        const unsubSecond = first.subscribe(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const stillCached = client.resource<unknown[]>('/accounts');
+        unsubSecond();
+
+        expect({
+            sameInstance: stillCached === first,
+            status: first.getSnapshot().status,
+        }).toEqual({
+            sameInstance: true,
+            status: 'success',
         });
     });
 });

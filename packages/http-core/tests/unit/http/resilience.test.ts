@@ -260,7 +260,7 @@ describe('computeRetryDelayMs', () => {
         expect(delayMs).toBe(800);
     });
 
-    it('prioritizes server Retry-After header over exponential backoff and caps it at maxDelayMs', () => {
+    it('honors server Retry-After within maxDelayMs and skips retry (null) when Retry-After exceeds maxDelayMs or deadline', () => {
         const withinCap = new HttpError({
             code: 'HTTP_CLIENT_ERROR',
             status: 429,
@@ -275,12 +275,39 @@ describe('computeRetryDelayMs', () => {
             retryable: true,
             retryAfterMs: 60_000,
         });
+        const tightDeadline = Date.now() + 500;
 
         const delays = {
             honored: computeRetryDelayMs(withinCap, 0, 200, 5_000, true),
-            capped: computeRetryDelayMs(aboveCap, 0, 200, 5_000, true),
+            aboveMaxDelay: computeRetryDelayMs(aboveCap, 0, 200, 5_000, true),
+            aboveDeadline: computeRetryDelayMs(withinCap, 0, 200, 5_000, true, tightDeadline),
         };
 
-        expect(delays).toEqual({ honored: 1_500, capped: 5_000 });
+        expect(delays).toEqual({ honored: 1_500, aboveMaxDelay: null, aboveDeadline: null });
+    });
+
+    it('stops retrying immediately when server Retry-After exceeds maxDelayMs instead of retrying early', async () => {
+        let calls = 0;
+        const rateLimited = async () => {
+            calls += 1;
+            throw new HttpError({
+                code: 'HTTP_CLIENT_ERROR',
+                status: 429,
+                message: 'Too many requests',
+                retryable: true,
+                retryAfterMs: 30_000,
+            });
+        };
+
+        const error = await executeWithRetry(rateLimited, 'GET', {
+            maxAttempts: 3,
+            baseDelayMs: 10,
+            maxDelayMs: 5_000,
+        }).catch((err: unknown) => err);
+
+        expect({ error, calls }).toEqual({
+            error: expect.objectContaining({ status: 429, retryAfterMs: 30_000 }),
+            calls: 1,
+        });
     });
 });

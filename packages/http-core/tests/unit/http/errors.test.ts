@@ -109,9 +109,41 @@ describe('extractErrorMessage', () => {
     it('trims and returns non-empty plain string payloads', () => {
         const payload = '  Gateway unavailable  ';
 
-        const message = extractErrorMessage(payload, 503);
+        const message = extractErrorMessage(payload, 503, 'text/plain; charset=utf-8');
 
         expect(message).toBe('Gateway unavailable');
+    });
+
+    it('truncates excessively long text/plain error payloads to 200 characters', () => {
+        const longText = 'A'.repeat(250);
+
+        const message = extractErrorMessage(longText, 500, 'text/plain');
+
+        expect(message).toBe(`${'A'.repeat(200)}…`);
+    });
+
+    it('falls back to status-based message for HTML error pages instead of leaking markup into error.message', () => {
+        const htmlBody = '<html><body><h1>502 Bad Gateway</h1><script>alert(1)</script></body></html>';
+
+        const message = extractErrorMessage(htmlBody, 502, 'text/html');
+
+        expect(message).toBe('HTTP request failed with status 502');
+    });
+
+    it('falls back to status-based message when lenient non-OK JSON response yields raw HTML string', () => {
+        const raw = {
+            status: 502,
+            ok: false,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            data: '<html>502 Bad Gateway</html>',
+        };
+
+        const error = createHttpStatusError(raw, 'corr-502');
+
+        expect({ message: error.message, details: error.details }).toEqual({
+            message: 'HTTP request failed with status 502',
+            details: '<html>502 Bad Gateway</html>',
+        });
     });
 
     it.each([
