@@ -1,23 +1,43 @@
 # @bank/http-react
 
-Adaptador delgado basado en **React Context y `useSyncExternalStore`** para consumir la capa HTTP estandarizada de `@bank/http-core` en aplicaciones React **18 y 19** (compatible con Concurrent Rendering y `StrictMode`).
+> **HTTP bancario idiomático para React 18 y 19 en 2 pasos.** React Context, `useSyncExternalStore`, cero singletons globales y 100% listo para `StrictMode` y Concurrent Rendering.
+
+Deja de cablear `fetch`, `AbortController`, reintentos, interceptores y barras de carga a mano en cada app React. `@bank/http-react` conecta tu árbol de componentes con **`@bank/http-core`** mediante `<HttpPlatformProvider>`, `useApiClient()` y `useHttpLoading()` — manteniendo tus microfrontends y requests SSR completamente aislados.
+
+---
+
+## Por qué les gusta a los equipos React
+
+- **Adopción en 30 segundos**: envuelve tu app en `<HttpPlatformProvider>` y llama a `useApiClient()`.
+- **Listo para React 19 y `StrictMode`**: basado en `useSyncExternalStore` y compatible con React Compiler (sin fugas ni dobles montajes rotos).
+- **Aislado por árbol (sin singletons globales)**: dos microfrontends en la misma página o dos requests SSR nunca mezclan caché ni configuración.
+- **Seguro para banca por defecto**: _full jitter_, `Retry-After` (`429`/`503`), `408` reintentable, `deadlineMs` total y `POST` nunca reintenta salvo opt-in (con `Idempotency-Key` automático).
+- **Un solo contrato de error (`HttpError`)** + validación/mapeo inline con `parse` en `api.get()`/`api.post()`.
+- **Capa reactiva opcional**: usa solo `useApiClient()` con tus repositorios hexagonales, Zustand, Redux o TanStack Query — o usa `useResource()` / `useMutation()` incluidos sin instalar nada extra.
 
 ---
 
 ## Instalación
 
+**pnpm**
+
 ```bash
-# npm
-npm install @bank/http-react
-
-# pnpm
 pnpm add @bank/http-react
+```
 
-# yarn
+**npm**
+
+```bash
+npm install @bank/http-react
+```
+
+**yarn**
+
+```bash
 yarn add @bank/http-react
 ```
 
-> Si consumes el paquete desde un registro privado corporativo, configura el scope `@bank` en tu `.npmrc`:
+> Si consumes desde un registro corporativo privado, configura el scope `@bank` en tu `.npmrc`:
 >
 > ```ini
 > @bank:registry=https://registry.example.internal/npm/
@@ -27,9 +47,9 @@ yarn add @bank/http-react
 
 ---
 
-## Quick Start
+## Quick Start en 30 segundos
 
-### 1. Envolver tu aplicación con `<HttpPlatformProvider>`
+### 1. Envuelve tu app con `<HttpPlatformProvider>`
 
 ```tsx
 import { HttpPlatformProvider } from '@bank/http-react';
@@ -43,9 +63,9 @@ export function App() {
 }
 ```
 
-### 2. Consumir endpoints con `useApiClient()`
+### 2. Haz peticiones con `useApiClient()`
 
-`useApiClient()` expone el cliente HTTP base (`get`, `post`, `put`, `delete`, `request`) **sin caché ni estado implícito**. Cada llamada devuelve `HttpPlatformResponse<T>` (`data`, `status`, `headers`, `durationMs`, `correlationId`) y normaliza cualquier fallo a `HttpError`:
+`useApiClient()` te da el cliente HTTP puro (`get`, `post`, `put`, `delete`, `request`) **sin caché ni estado implícito** — ideal para repositorios hexagonales, hooks de dominio o stores externos:
 
 ```tsx
 import { isHttpError, useApiClient } from '@bank/http-react';
@@ -54,13 +74,21 @@ export function useBankingApi() {
     const api = useApiClient();
 
     return {
-        // GET (con query params opcionales; valores undefined se omiten)
+        // GET con query params (valores undefined/null se omiten automáticamente)
         getMovements: async (type?: 'DEBIT' | 'CREDIT'): Promise<Movement[]> => {
             const { data } = await api.get<Movement[]>('/movements', { params: { type } });
             return data;
         },
 
-        // POST (con acceso opcional a metadatos como correlationId o status)
+        // GET con validación/mapeo inline (`parse` infiere el tipo de retorno)
+        getAccounts: async (): Promise<Account[]> => {
+            const { data } = await api.get('/accounts', {
+                parse: (raw) => (raw as AccountDto[]).map(mapAccountDto),
+            });
+            return data;
+        },
+
+        // POST tipado con acceso a metadatos (`correlationId`, `status`, `durationMs`)
         createMovement: async (payload: CreateMovementDto) => {
             const res = await api.post<Movement, CreateMovementDto>('/movements', payload);
             return { movement: res.data, correlationId: res.correlationId };
@@ -72,10 +100,10 @@ export function useBankingApi() {
             return data;
         },
 
-        // DELETE con manejo específico de HttpError
+        // DELETE con manejo tipado de HttpError
         deleteMovement: async (id: string): Promise<void> => {
             try {
-                await api.delete<void>(`/movements/${id}`);
+                await api.delete<null>(`/movements/${id}`);
             } catch (err) {
                 if (isHttpError(err) && err.status === 404) {
                     return;
@@ -87,11 +115,11 @@ export function useBankingApi() {
 }
 ```
 
-> Al operar solo con `useApiClient()`, la caché interna permanece vacía y puedes integrarlo libremente con `useState`, Zustand, Redux Toolkit o TanStack Query.
+> Usando solo `useApiClient()`, la caché interna permanece vacía y puedes combinarlo libremente con `useState`, Zustand, Redux Toolkit o TanStack Query.
 
-### 3. Estado de carga global (`useHttpLoading`)
+### 3. Barra de carga global en 3 líneas (`useHttpLoading`)
 
-Expone un booleano reactivo (`true` mientras haya al menos una petición HTTP rastreada en vuelo) y solo re-renderiza cuando cambia de `false ↔ true`:
+Solo re-renderiza cuando el estado global cambia entre `false ↔ true`:
 
 ```tsx
 import { useHttpLoading } from '@bank/http-react';
@@ -108,23 +136,24 @@ export function GlobalLoadingBar() {
 }
 ```
 
-Para peticiones silenciosas que no deben activar la barra global (por ejemplo, telemetría), pasa `{ trackLoading: false }` en las opciones de `api.get/post(...)`.
+> Para peticiones silenciosas (telemetría, polling), pasa `{ trackLoading: false }` en `api.get/post(...)`.
 
 ---
 
-## Configuración avanzada
+## Configuración para producción
 
-Cuando necesites interceptores, reintentos, transformación de mensajes de negocio u observadores globales de error (logging, telemetría, redirección `401`), puedes pasar una configuración completa o una instancia preconstruida de `PlatformClient`:
+Pasa una instancia creada con `createPlatformClient(...)` cuando quieras configurar interceptores, reintentos, mapeo de mensajes de negocio u observadores globales (o compartir el mismo cliente fuera de React, por ejemplo con Zustand):
 
 ```tsx
 import { HttpPlatformProvider, createPlatformClient } from '@bank/http-react';
 
 const platformClient = createPlatformClient({
     baseUrl: 'http://localhost:3001/api',
-    timeoutMs: 8_000,
+    timeoutMs: 8_000, // por intento
+    deadlineMs: 20_000, // total incluyendo reintentos y backoff
     headers: { 'X-Channel': 'web' },
     credentials: 'include',
-    retry: { maxAttempts: 2 },
+    retry: { maxAttempts: 2, baseDelayMs: 300 },
     interceptors: [
         (req, next) => {
             const token = authStore.getToken();
@@ -151,34 +180,34 @@ export function App() {
 }
 ```
 
-- **Propiedad del ciclo de vida:** cuando pasas `config={...}`, `<HttpPlatformProvider>` crea un `PlatformClient` aislado y ejecuta `client.clear()` automáticamente al desmontarse. Cuando pasas `client={platformClient}`, el ciclo de vida pertenece al llamador (no se limpia al desmontar el provider).
-- **Orden del pipeline:** los interceptores envuelven al ciclo de reintentos (`interceptores → retry → transport`), y los reintentos solo se aplican por defecto a errores transitorios en métodos idempotentes (`GET`, `PUT`, `DELETE`).
+- **Ciclo de vida predecible:** con `config={...}`, el provider crea un cliente propio y ejecuta `clear()` al desmontarse; con `client={platformClient}`, el ciclo de vida lo controla tu aplicación.
+- **Orden del pipeline:** `interceptores → retry → transport`, con reintento automático solo en errores transitorios y métodos idempotentes (`GET`, `PUT`, `DELETE`) por defecto.
 
 ---
 
 ## Manejo de errores (`HttpError`)
 
-Todos los fallos se normalizan a `HttpError` (`code`, `message`, `status`, `details`, `correlationId`, `retryable`) y se verifican de forma segura entre módulos con `isHttpError(err)`:
+Todos los fallos llegan normalizados como `HttpError` (`code`, `message`, `status`, `details`, `correlationId`, `retryable`) y se validan con `isHttpError(err)`:
 
-| `HttpError.code`    | Cuándo aparece                                                                             | `retryable` por defecto |
-| ------------------- | ------------------------------------------------------------------------------------------ | :---------------------: |
-| `NETWORK_ERROR`     | Sin conexión, DNS o fallo de red en `fetch`                                                |           Sí            |
-| `TIMEOUT_ERROR`     | Se superó `timeoutMs` en un intento                                                        |           Sí            |
-| `ABORTED_ERROR`     | Cancelación intencional (`AbortSignal`, cambio de ruta o desmontaje; no dispara `onError`) |           No            |
-| `HTTP_CLIENT_ERROR` | Respuesta `4xx` (`429` sí es `retryable`; `400`/`401`/`403`/`404`/`422` no)                |       Solo `429`        |
-| `HTTP_SERVER_ERROR` | Respuesta `5xx` (`502`/`503`/`504` sí son `retryable`; `500` no)                           |   `502`, `503`, `504`   |
-| `PARSE_ERROR`       | Respuesta `application/json` inválida o fallo en el mapper/validador `parse`               |           No            |
-| `UNKNOWN_ERROR`     | Error de serialización del body o fallo no clasificado de un transporte/interceptor custom |           No            |
+| `HttpError.code`    | Cuándo aparece                                                                             | Reintentable por defecto         |
+| ------------------- | ------------------------------------------------------------------------------------------ | -------------------------------- |
+| `NETWORK_ERROR`     | Sin conexión, DNS o fallo de red en `fetch`                                                | Sí                               |
+| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total                                        | Sí (intento) / No (`deadlineMs`) |
+| `ABORTED_ERROR`     | Cancelación intencional (`AbortSignal`, cambio de ruta o desmontaje; no dispara `onError`) | No                               |
+| `HTTP_CLIENT_ERROR` | Respuestas `4xx` (`408` y `429` reintentables; `400`/`401`/`403`/`404`/`422` no)           | Solo `408` y `429`               |
+| `HTTP_SERVER_ERROR` | Respuestas `5xx` (`502`/`503`/`504` reintentables, incluso si el gateway devolvió HTML)    | `502`, `503`, `504`              |
+| `PARSE_ERROR`       | JSON corrupto en `2xx` o excepción en el validador/mapper `parse`                          | No                               |
+| `UNKNOWN_ERROR`     | Body no serializable o fallo no clasificado de un transporte/interceptor custom            | No                               |
 
 ---
 
-## Funcionalidades adicionales: capa reactiva con Hooks (opcional)
+## Capa reactiva con Hooks (opcional)
 
-Además del cliente HTTP base, `@bank/http-react` ofrece hooks opcionales de **server state mínimo** sobre `useSyncExternalStore` (deduplicación de lecturas en vuelo, caché compartida por clave, cancelación automática e invalidación; sin `staleTime`, GC por timers ni _optimistic updates_).
+Si quieres lecturas reactivas con deduplicación, caché compartida, cancelación automática e invalidación **sin instalar otra librería de estado**, usa `useResource`, `useMutation` y `usePlatformClient`:
 
 ### Lectura reactiva (`useResource`)
 
-Acepta una URL directa o un descriptor `ResourceRequest` (`{ url, params, headers, credentials, ... }`) — los objetos inline con valores equivalentes comparten la misma clave determinista sin provocar re-fetches innecesarios:
+Los objetos inline con valores equivalentes generan la misma clave determinista sin causar re-fetches innecesarios:
 
 ```tsx
 import { useResource } from '@bank/http-react';
@@ -190,7 +219,7 @@ export function AccountDetail({ accountId }: { accountId: string }) {
     // Forma corta por URL (pasa null/undefined/'' para pausar)
     const account = useResource<Account>(`/accounts/${accountId}`);
 
-    // Descriptor declarativo con params y mapeo/validación opcional (`parse`)
+    // Descriptor declarativo con params + parse
     const movements = useResource(
         {
             url: '/movements',
@@ -226,11 +255,7 @@ export function AccountDetail({ accountId }: { accountId: string }) {
 }
 ```
 
-> Para orquestar múltiples peticiones en un solo recurso existe también la sobrecarga avanzada con fetcher `(http, key, signal) => ...`, donde `http` ya incluye cancelación automática y desenvuelve `HttpPlatformResponse<T>` sin `async/await`.
-
 ### Mutaciones reactivas (`useMutation`)
-
-Acepta un objeto de configuración con `request` declarativo (`POST` por defecto) o `mutationFn` (para delegar a tu hook/servicio o usar `http`):
 
 ```tsx
 import { useMutation } from '@bank/http-react';
@@ -243,7 +268,6 @@ export function MovementForm({ onCreated }: { onCreated: (id: string) => void })
             body: payload,
         }),
         parse: (raw) => mapMovementDto(raw as MovementDto),
-        // Opcional: refresca recursos activos bajo '/movements' al completarse con éxito
         invalidates: ['/movements'],
         onSuccess: (created) => onCreated(created.id),
     });
@@ -274,25 +298,23 @@ export function MovementForm({ onCreated }: { onCreated: (id: string) => void })
 }
 ```
 
-> **Ciclo de vida ante desmontaje:** si el componente se desmonta con una mutación en vuelo, el adaptador **no aborta** la escritura bancaria ni omite `invalidates` (la caché compartida se refresca si el servidor aceptó la operación), pero sí **suprime los callbacks ligados al componente** (`onSuccess`, `onError`, `onCallbackError`) para evitar toasts o navegaciones fantasma.
+> **Seguro al desmontar:** si el componente se desmonta mientras un `POST` está en vuelo, la escritura no se aborta y `invalidates` sigue refrescando la caché compartida, pero los callbacks de UI (`onSuccess`/`onError`) se suprimen para evitar toasts o navegaciones fantasma.
 
-### Control directo de caché y sesión (`usePlatformClient`)
-
-Útil para invalidación manual (`client.invalidate('/accounts')`) o limpieza completa de caché y peticiones activas al cerrar sesión (`client.clear()`):
+### Limpieza de sesión (`usePlatformClient`)
 
 ```tsx
 const platform = usePlatformClient();
 
 function handleLogout() {
-    platform.clear();
+    platform.clear(); // cancela peticiones activas y purga toda la caché
 }
 ```
 
 ---
 
-## Testing con `@testing-library/react`
+## Testing en 5 líneas con `@testing-library/react`
 
-Inyecta un `HttpTransport` determinista en `<HttpPlatformProvider config={{ transport }}>` para probar hooks o componentes sin red real:
+Inyecta un `HttpTransport` en memoria — sin servidor ni mocks globales de `fetch`:
 
 ```tsx
 import { HttpPlatformProvider, useApiClient, useResource, type HttpTransport } from '@bank/http-react';
@@ -313,7 +335,7 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
     </HttpPlatformProvider>
 );
 
-// Uso base con useApiClient()
+// Capa base con useApiClient()
 const { result: apiResult } = renderHook(() => useApiClient(), { wrapper });
 const { data } = await apiResult.current.get<Account[]>('/accounts');
 expect(data).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
@@ -326,7 +348,7 @@ expect(result.current.data).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 
 ---
 
-## Compatibilidad y versionamiento
+## Compatibilidad y referencias
 
 | Paquete / Runtime       | Versión soportada                                  |
 | ----------------------- | -------------------------------------------------- |

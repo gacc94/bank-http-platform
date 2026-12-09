@@ -1,23 +1,43 @@
 # @bank/http-angular
 
-Adaptador delgado basado en **Inyección de Dependencias funcional y Angular Signals** para consumir la capa HTTP estandarizada de `@bank/http-core` en aplicaciones Angular **v20+** (_standalone_ y _zoneless_).
+> **HTTP bancario idiomático para Angular 20+ en 2 pasos.** Standalone, DI funcional, Signals nativos y _zoneless_ sin pelearte con configuraciones repetitivas.
+
+Olvídate de reescribir interceptores, normalización de errores, timeouts y estados de carga en cada microfrontend. `@bank/http-angular` conecta tu app Angular con **`@bank/http-core`** usando `provideHttpPlatform(...)`, `injectApiClient()` y `injectHttpLoading()` — y convive **sin colisiones** con `@angular/common/http` si estás migrando de forma incremental.
+
+---
+
+## Por qué les gusta a los equipos Angular
+
+- **Adopción en 30 segundos**: 1 provider en `app.config.ts` y listo para inyectar con `injectApiClient()`.
+- **100% compatible con Angular moderno**: _standalone_, _zoneless_, Signals y `@Service()` / `@Injectable()`.
+- **Convive con `HttpClient` sin choques**: prefijo `withHttp*` en todos los features y tipos sin colisiones con `@angular/common/http`.
+- **Seguro para banca por defecto**: _full jitter_, `Retry-After` (`429`/`503`), `408` reintentable, `deadlineMs` total y `POST` nunca reintenta salvo opt-in (con `Idempotency-Key` automático).
+- **Un solo contrato de error (`HttpError`)** + validación/mapeo inline con `parse` en `api.get()`/`api.post()`.
+- **Capa reactiva opcional**: usa solo `injectApiClient()` en tus repositorios hexagonales, o sube a `injectResource()` / `injectMutation()` cuando quieras caché y reactividad lista en componentes.
 
 ---
 
 ## Instalación
 
+**pnpm**
+
 ```bash
-# npm
-npm install @bank/http-angular
-
-# pnpm
 pnpm add @bank/http-angular
+```
 
-# yarn
+**npm**
+
+```bash
+npm install @bank/http-angular
+```
+
+**yarn**
+
+```bash
 yarn add @bank/http-angular
 ```
 
-> Si consumes el paquete desde un registro privado corporativo, configura el scope `@bank` en tu `.npmrc`:
+> Si consumes desde un registro corporativo privado, configura el scope `@bank` en tu `.npmrc`:
 >
 > ```ini
 > @bank:registry=https://registry.example.internal/npm/
@@ -27,9 +47,9 @@ yarn add @bank/http-angular
 
 ---
 
-## Quick Start
+## Quick Start en 30 segundos
 
-### 1. Registrar el provider en `app.config.ts`
+### 1. Registra el provider en `app.config.ts`
 
 ```ts
 import { ApplicationConfig } from '@angular/core';
@@ -44,19 +64,19 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-### 2. Consumir endpoints con `injectApiClient()`
+### 2. Haz peticiones con `injectApiClient()`
 
-`injectApiClient()` expone el cliente HTTP base (`get`, `post`, `put`, `delete`, `request`) **sin caché ni estado implícito**. Cada llamada devuelve `HttpPlatformResponse<T>` (`data`, `status`, `headers`, `durationMs`, `correlationId`) y normaliza cualquier fallo a `HttpError`:
+`injectApiClient()` te da el cliente HTTP puro (`get`, `post`, `put`, `delete`, `request`) **sin caché ni estado implícito** — ideal para servicios o repositorios hexagonales:
 
 ```ts
-import { Injectable } from '@angular/core';
+import { Service } from '@angular/core';
 import { injectApiClient, isHttpError } from '@bank/http-angular';
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class BankingApiService {
     private readonly api = injectApiClient();
 
-    // GET (con query params opcionales; valores undefined se omiten)
+    // GET con query params (valores undefined/null se omiten automáticamente)
     async getMovements(type?: 'DEBIT' | 'CREDIT'): Promise<Movement[]> {
         const { data } = await this.api.get<Movement[]>('/movements', {
             params: { type },
@@ -64,8 +84,16 @@ export class BankingApiService {
         return data;
     }
 
-    // POST (con acceso opcional a metadatos como correlationId o status)
-    async createMovement(payload: CreateMovementDto): Promise<{ movement: Movement; correlationId: string }> {
+    // GET con validación/mapeo inline (`parse` infiere el tipo de retorno)
+    async getAccounts(): Promise<Account[]> {
+        const { data } = await this.api.get('/accounts', {
+            parse: (raw) => (raw as AccountDto[]).map(mapAccountDto),
+        });
+        return data;
+    }
+
+    // POST tipado con acceso a metadatos (`correlationId`, `status`, `durationMs`)
+    async createMovement(payload: CreateMovementDto) {
         const res = await this.api.post<Movement, CreateMovementDto>('/movements', payload);
         return { movement: res.data, correlationId: res.correlationId };
     }
@@ -76,10 +104,10 @@ export class BankingApiService {
         return data;
     }
 
-    // DELETE con manejo específico de HttpError
+    // DELETE con manejo tipado de HttpError
     async deleteMovement(id: string): Promise<void> {
         try {
-            await this.api.delete<void>(`/movements/${id}`);
+            await this.api.delete<null>(`/movements/${id}`);
         } catch (err) {
             if (isHttpError(err) && err.status === 404) {
                 return;
@@ -90,11 +118,11 @@ export class BankingApiService {
 }
 ```
 
-> Al operar solo con `injectApiClient()`, la caché interna permanece vacía y puedes integrarlo libremente con Signals propios, RxJS (`from(...)`), NgRx o TanStack Angular Query.
+> Usando solo `injectApiClient()`, la caché interna permanece vacía y puedes combinarlo libremente con Signals propios, RxJS (`from(...)`), NgRx o TanStack Angular Query.
 
-### 3. Estado de carga global (`injectHttpLoading`)
+### 3. Barra de carga global en 1 línea (`injectHttpLoading`)
 
-Expone un `Signal<boolean>` reactivo (`true` mientras haya al menos una petición HTTP rastreada en vuelo) y se desuscribe automáticamente en `DestroyRef`:
+Expone un `Signal<boolean>` que se actualiza automáticamente y se limpia solo en `DestroyRef`:
 
 ```ts
 import { Component } from '@angular/core';
@@ -114,13 +142,13 @@ export class AppShellComponent {
 }
 ```
 
-Para peticiones silenciosas que no deben activar la barra global (por ejemplo, telemetría), pasa `{ trackLoading: false }` en las opciones de `api.get/post(...)`.
+> Para peticiones silenciosas (telemetría, polling), pasa `{ trackLoading: false }` en `api.get/post(...)`.
 
 ---
 
-## Configuración avanzada (`withHttp*`)
+## Configuración para producción (`withHttp*`)
 
-Cuando necesites interceptores, reintentos, transformación de mensajes de negocio u observadores globales de error (logging, telemetría, redirección `401`), compone features sobre `provideHttpPlatform(...)`:
+Compone resiliencia, interceptores con DI, mapeo de mensajes de negocio y observadores globales en el mismo estilo funcional de Angular:
 
 ```ts
 import { ApplicationConfig, inject } from '@angular/core';
@@ -140,11 +168,12 @@ export const appConfig: ApplicationConfig = {
         provideHttpPlatform(
             {
                 baseUrl: 'http://localhost:3001/api',
-                timeoutMs: 8_000,
+                timeoutMs: 8_000, // por intento
+                deadlineMs: 20_000, // total incluyendo reintentos y backoff
                 headers: { 'X-Channel': 'web' },
                 credentials: 'include',
             },
-            withHttpRetry({ maxAttempts: 2 }),
+            withHttpRetry({ maxAttempts: 2, baseDelayMs: 300 }),
             withHttpInterceptors([
                 (req, next) => {
                     const token = inject(AuthService).token();
@@ -169,40 +198,37 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-### Reglas del pipeline
+### Reglas rápidas del pipeline
 
-- **Orden de ejecución:** los interceptores registrados con `withHttpInterceptors(...)` envuelven al ciclo de reintentos (`interceptores → retry → transport`). Entre sí, los interceptores se ejecutan en orden de registro (modelo cebolla). El orden en que listes `withHttpRetry` y `withHttpInterceptors` dentro de `provideHttpPlatform(...)` no altera esta jerarquía: cada petición pasa una vez por los interceptores y los reintentos repiten los intentos de transporte sobre la petición normalizada (solo en errores transitorios y métodos idempotentes `GET`/`PUT`/`DELETE` por defecto).
-- **`withHttpErrorMapper` vs `withHttpErrorHandler`:**
-    - `withHttpErrorMapper` **transforma** el `HttpError` (por ejemplo, con `error.with({ message })`) antes de que llegue al consumidor y al handler.
-    - `withHttpErrorHandler` **solo observa** el error (logging, telemetría, redirección `401`) sin alterar ni ocultar el `HttpError` lanzado.
-- **Contexto de inyección:** `withHttpInterceptors`, `withHttpErrorMapper` y `withHttpErrorHandler` se invocan dentro de `runInInjectionContext`: llama a `inject(...)` de forma **síncrona, antes del primer `await`**, para evitar `NG0203`.
-- **Sin colisiones en migraciones con Angular `HttpClient`:** todos los features llevan prefijo `withHttp*` y los tipos con homónimo en `@angular/core` o `@angular/common/http` llevan prefijo (`HttpResourceRef`, `HttpResourceStatus`, `HttpPlatformInterceptor`, `HttpPlatformResponse`).
+- **Orden fijo y predecible:** `interceptores → retry → transport` (sin importar el orden en que listes `withHttp*`).
+- **Contexto de inyección:** `withHttpInterceptors`, `withHttpErrorMapper` y `withHttpErrorHandler` corren dentro de `runInInjectionContext`; llama a `inject(...)` de forma **síncrona, antes del primer `await`**.
+- **`withHttpErrorMapper` vs `withHttpErrorHandler`:** el _mapper_ transforma el `HttpError` (con `error.with(...)`); el _handler_ solo observa (telemetría, redirección `401`) sin tapar ni alterar el error.
 
 ---
 
 ## Manejo de errores (`HttpError`)
 
-Todos los fallos se normalizan a `HttpError` (`code`, `message`, `status`, `details`, `correlationId`, `retryable`) y se verifican de forma segura entre módulos con `isHttpError(err)`:
+Todos los fallos llegan normalizados como `HttpError` (`code`, `message`, `status`, `details`, `correlationId`, `retryable`) y se validan con `isHttpError(err)`:
 
-| `HttpError.code`    | Cuándo aparece                                                                                          | `retryable` por defecto |
-| ------------------- | ------------------------------------------------------------------------------------------------------- | :---------------------: |
-| `NETWORK_ERROR`     | Sin conexión, DNS o fallo de red en `fetch`                                                             |           Sí            |
-| `TIMEOUT_ERROR`     | Se superó `timeoutMs` en un intento                                                                     |           Sí            |
-| `ABORTED_ERROR`     | Cancelación intencional (`AbortSignal`, cambio de ruta o desmontaje; no dispara `withHttpErrorHandler`) |           No            |
-| `HTTP_CLIENT_ERROR` | Respuesta `4xx` (`429` sí es `retryable`; `400`/`401`/`403`/`404`/`422` no)                             |       Solo `429`        |
-| `HTTP_SERVER_ERROR` | Respuesta `5xx` (`502`/`503`/`504` sí son `retryable`; `500` no)                                        |   `502`, `503`, `504`   |
-| `PARSE_ERROR`       | Respuesta `application/json` inválida o fallo en el mapper/validador `parse`                            |           No            |
-| `UNKNOWN_ERROR`     | Error de serialización del body o fallo no clasificado de un transporte/interceptor custom              |           No            |
+| `HttpError.code`    | Cuándo aparece                                                                                          | Reintentable por defecto         |
+| ------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `NETWORK_ERROR`     | Sin conexión, DNS o fallo de red en `fetch`                                                             | Sí                               |
+| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total                                                     | Sí (intento) / No (`deadlineMs`) |
+| `ABORTED_ERROR`     | Cancelación intencional (`AbortSignal`, cambio de ruta o desmontaje; no dispara `withHttpErrorHandler`) | No                               |
+| `HTTP_CLIENT_ERROR` | Respuestas `4xx` (`408` y `429` reintentables; `400`/`401`/`403`/`404`/`422` no)                        | Solo `408` y `429`               |
+| `HTTP_SERVER_ERROR` | Respuestas `5xx` (`502`/`503`/`504` reintentables, incluso si el gateway devolvió HTML)                 | `502`, `503`, `504`              |
+| `PARSE_ERROR`       | JSON corrupto en `2xx` o excepción en el validador/mapper `parse`                                       | No                               |
+| `UNKNOWN_ERROR`     | Body no serializable o fallo no clasificado de un transporte/interceptor custom                         | No                               |
 
 ---
 
-## Funcionalidades adicionales: capa reactiva con Signals (opcional)
+## Capa reactiva con Signals (opcional)
 
-Además del cliente HTTP base, `@bank/http-angular` ofrece primitivas opcionales de **server state mínimo** sobre Signals (deduplicación de lecturas en vuelo, caché compartida por clave, cancelación automática e invalidación; sin `staleTime`, GC por timers ni _optimistic updates_). Úsalas cuando quieras reactividad lista en componentes sin instalar una librería externa de estado.
+Si quieres lecturas reactivas con deduplicación, caché compartida, cancelación automática e invalidación **sin instalar otra librería de estado**, usa `injectResource`, `injectMutation` e `injectPlatformClient`:
 
 ### Lectura reactiva (`injectResource`)
 
-Alineado al estilo declarativo de `httpResource` de Angular: acepta una URL directa o un descriptor `ResourceRequest` (estático o función reactiva de Signals), deriva la clave de caché automáticamente, gestiona la cancelación por `AbortSignal` y expone `data()` ya desenvuelto:
+Alineado al estilo declarativo de `httpResource` de Angular:
 
 ```ts
 import { Component, input, signal } from '@angular/core';
@@ -226,15 +252,14 @@ export class AccountDetailComponent {
     readonly id = input.required<string>();
     readonly typeFilter = signal<'DEBIT' | 'CREDIT'>('DEBIT');
 
-    // Forma corta por URL
+    // Forma corta por URL reactiva
     readonly account = injectResource<Account>(() => `/accounts/${this.id()}`);
 
-    // Descriptor reactivo con params, headers y mapeo/validación opcional (`parse`)
+    // Descriptor declarativo con params + parse
     readonly movements = injectResource(
         () => ({
             url: '/movements',
             params: { type: this.typeFilter() },
-            headers: { 'X-Channel': 'web' },
             credentials: 'include',
         }),
         { parse: (raw) => (raw as MovementDto[]).map(mapMovementDto) },
@@ -242,11 +267,7 @@ export class AccountDetailComponent {
 }
 ```
 
-> Para orquestar múltiples peticiones en un solo recurso existe también la sobrecarga avanzada con fetcher `(http, key, signal) => ...`, donde `http` ya incluye cancelación automática y desenvuelve `HttpPlatformResponse<T>` sin `async/await`.
-
 ### Mutaciones reactivas (`injectMutation`)
-
-Recibe un callback DI-aware `() => ({ ... })` (o un objeto directo) con `request` declarativo (`POST` por defecto) o `mutationFn` (para delegar a tu servicio `BankingApiService` o usar `http`):
 
 ```ts
 import { Component, inject } from '@angular/core';
@@ -274,7 +295,6 @@ export class MovementFormComponent {
                 body: payload,
             }),
             parse: (raw) => mapMovementDto(raw as MovementDto),
-            // Opcional: refresca recursos activos bajo '/movements' al completarse con éxito
             invalidates: ['/movements'],
             onSuccess: (created) => void router.navigate(['/movements', created.id]),
         };
@@ -286,25 +306,23 @@ export class MovementFormComponent {
 }
 ```
 
-> **Ciclo de vida ante desmontaje:** si el componente se destruye con una mutación en vuelo, el adaptador **no aborta** la escritura bancaria ni omite `invalidates` (la caché compartida se refresca si el servidor aceptó la operación), pero sí **suprime los callbacks ligados al componente** (`onSuccess`, `onError`, `onCallbackError`) para evitar toasts o navegaciones fantasma.
+> **Seguro al desmontar:** si el componente se destruye mientras un `POST` está en vuelo, la escritura no se aborta y `invalidates` sigue refrescando la caché compartida, pero los callbacks de UI (`onSuccess`/`onError`) se suprimen para evitar navegación o toasts fantasma.
 
-### Control directo de caché y sesión (`injectPlatformClient`)
-
-Útil para invalidación manual (`client.invalidate('/accounts')`) o limpieza completa de caché y peticiones activas al cerrar sesión (`client.clear()`):
+### Limpieza de sesión (`injectPlatformClient`)
 
 ```ts
 const platform = injectPlatformClient();
 
 function logout(): void {
-    platform.clear();
+    platform.clear(); // cancela peticiones activas y purga toda la caché
 }
 ```
 
 ---
 
-## Testing con `TestBed`
+## Testing en 5 líneas con `TestBed`
 
-Inyecta un `HttpTransport` determinista en `provideHttpPlatform({ transport })` para probar servicios o componentes sin red real:
+Inyecta un `HttpTransport` en memoria — sin servidor ni mocks globales de `fetch`:
 
 ```ts
 import { TestBed } from '@angular/core/testing';
@@ -323,23 +341,21 @@ TestBed.configureTestingModule({
     providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: mockTransport })],
 });
 
-// Uso base con injectApiClient()
+// Capa base con injectApiClient()
 const api = TestBed.runInInjectionContext(() => injectApiClient());
 const { data } = await api.get<Account[]>('/accounts');
 expect(data).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 
-// Capa reactiva con injectResource() (en modo zoneless, dispara el effect antes de verificar)
+// Capa reactiva con injectResource() (modo zoneless)
 const accounts = TestBed.runInInjectionContext(() => injectResource<Account[]>('/accounts'));
 TestBed.tick();
 await new Promise((resolve) => setTimeout(resolve, 0));
-
-expect(accounts.status()).toBe('success');
 expect(accounts.data()).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 ```
 
 ---
 
-## Compatibilidad y versionamiento
+## Compatibilidad y referencias
 
 | Paquete / Runtime       | Versión soportada                                |
 | ----------------------- | ------------------------------------------------ |
@@ -348,4 +364,4 @@ expect(accounts.data()).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 | Node.js (SSR / tooling) | `>= 20.0.0`                                      |
 
 - Estrategia de versionamiento SemVer y deprecaciones: [ADR-003](https://github.com/gacc94/bank-http-platform/blob/main/docs/adr/003-versioning-and-evolution.md).
-- Decisiones de diseño del adaptador (`effect()` vs `resource()` nativo, `runInInjectionContext`, empaquetado): [ADR-005](https://github.com/gacc94/bank-http-platform/blob/main/docs/adr/005-angular-adapter-signals-and-di.md).
+- Decisiones de diseño del adaptador Angular: [ADR-005](https://github.com/gacc94/bank-http-platform/blob/main/docs/adr/005-angular-adapter-signals-and-di.md).
