@@ -1,0 +1,28 @@
+{
+    "name": "@bank/mock-api",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Simulated banking REST API built with Express for local demos and consumer integration.",
+    "type": "module",
+    "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "start": "node dist/server.js",
+        "build": "tsdown",
+        "lint": "oxlint .",
+        "typecheck": "tsc --noEmit -p tsconfig.json",
+        "test": "vitest run"
+    },
+    "dependencies": {
+        "cors": "^2.8.6",
+        "express": "^5.1.0"
+    },
+    "devDependencies": {
+        "@types/cors": "^2.8.17",
+        "@types/express": "^5.0.1",
+        "@types/node": "^24.0.0",
+        "tsx": "^4.19.3"
+    },
+    "engines": {
+        "node": ">=22.0.0"
+    }
+}

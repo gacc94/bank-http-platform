@@ -54,7 +54,7 @@ Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering
 
 ## 3. Requerimientos de servicios simulados y consumidores
 
-### 3.1 API REST simulada (`services/mock-api`)
+### 3.1 API REST simulada (`apps/mock-api`)
 
 | Método y endpoint                                     | Comportamiento                                                                                                             |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |

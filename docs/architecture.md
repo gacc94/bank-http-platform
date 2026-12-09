@@ -22,7 +22,7 @@ flowchart TD
 
     subgraph Infra["Transporte y Servicios Simulados"]
         FETCH["FetchTransport (fetch nativo + AbortController)"]
-        MOCK["services/mock-api (REST API simulada)"]
+        MOCK["apps/mock-api (REST API simulada)"]
     end
 
     A --> ANG
