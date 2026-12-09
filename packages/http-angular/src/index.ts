@@ -25,6 +25,7 @@ export {
     HttpError,
     PlatformClient,
     createPlatformClient,
+    encodePath,
     isHttpError,
     isPlatformClient,
     type ApiClient,

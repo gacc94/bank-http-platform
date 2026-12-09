@@ -63,6 +63,7 @@ describe('@bank/http-angular public API surface', () => {
             'HttpError',
             'PlatformClient',
             'createPlatformClient',
+            'encodePath',
             'injectApiClient',
             'injectHttpLoading',
             'injectMutation',

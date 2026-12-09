@@ -60,6 +60,7 @@ describe('@bank/http-react public API surface', () => {
             'HttpPlatformProvider',
             'PlatformClient',
             'createPlatformClient',
+            'encodePath',
             'isHttpError',
             'isPlatformClient',
             'useApiClient',
