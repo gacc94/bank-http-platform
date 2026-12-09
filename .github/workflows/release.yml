@@ -22,34 +22,45 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: false
 
-permissions:
-    contents: write
+permissions: {}
 
 jobs:
     release:
-        name: Version, Pack & Release
+        name: Version, Validate, Pack & Release
         runs-on: ubuntu-latest
+        permissions:
+            contents: write
+            id-token: write
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
                   persist-credentials: true
 
-            - name: Setup pnpm
-              uses: pnpm/action-setup@v4
+            - name: Setup Workspace
+              uses: ./.github/actions/setup
 
-            - name: Setup Node.js
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 24
-                  cache: pnpm
+            - name: Verify formatting and full workspace quality gates
+              run: |
+                  pnpm run format:check
+                  pnpm run test:ci
 
-            - name: Install dependencies
-              run: pnpm install --frozen-lockfile
-
-            - name: Verify tests, types, build, and package exports
-              run: pnpm nx run-many -t lint typecheck test build test:build --output-style=static
+            - name: Determine dist-tag and release flags
+              id: dist-tag
+              env:
+                  SPECIFIER: ${{ inputs.specifier }}
+              run: |
+                  BRANCH="${GITHUB_REF_NAME}"
+                  if [[ "$SPECIFIER" == "prerelease" || "$BRANCH" == *-pre ]]; then
+                    echo "tag=next" >> "$GITHUB_OUTPUT"
+                    echo "prerelease=true" >> "$GITHUB_OUTPUT"
+                  elif [[ "$BRANCH" == *-maint ]]; then
+                    echo "tag=maint" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "tag=latest" >> "$GITHUB_OUTPUT"
+                    echo "latest=true" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Configure Git identity
               run: |
@@ -72,22 +83,14 @@ jobs:
                     pnpm nx release $ARGS --yes
                   fi
 
-            - name: Rebuild and pack release tarballs (.tgz)
+            - name: Rebuild, re-validate exports, and pack release tarballs (.tgz)
               run: |
-                  mkdir -p dist-packages
-                  OUT_DIR="$(pwd)/dist-packages"
-                  pnpm nx run-many -t build --projects="packages/*" --output-style=static
-                  for pkg in packages/*/package.json; do
-                    dir="$(dirname "$pkg")"
-                    if node -e "const p = require('./$pkg'); process.exit(p.private ? 1 : 0)"; then
-                      echo "Packing $dir..."
-                      (cd "$dir" && pnpm pack --pack-destination "$OUT_DIR")
-                    fi
-                  done
-                  ls -lh "$OUT_DIR"
+                  pnpm run build:packages
+                  pnpm nx run-many -t test:build --projects="packages/*" --skip-nx-cache --output-style=static
+                  pnpm run pack:packages
 
             - name: Upload release tarballs
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: release-packages
                   path: dist-packages/*.tgz
@@ -98,11 +101,13 @@ jobs:
               if: inputs.dry_run == false
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  PRERELEASE_FLAG: ${{ steps.dist-tag.outputs.prerelease == 'true' && '--prerelease' || '' }}
+                  LATEST_FLAG: ${{ steps.dist-tag.outputs.latest == 'true' && '--latest' || '' }}
               run: |
                   git push origin HEAD --follow-tags
                   LATEST_TAG="$(git describe --tags --abbrev=0)"
                   if gh release view "$LATEST_TAG" >/dev/null 2>&1; then
                     gh release upload "$LATEST_TAG" dist-packages/*.tgz --clobber
                   else
-                    gh release create "$LATEST_TAG" dist-packages/*.tgz --generate-notes --title "$LATEST_TAG"
+                    gh release create "$LATEST_TAG" dist-packages/*.tgz --generate-notes --title "$LATEST_TAG" $PRERELEASE_FLAG $LATEST_FLAG
                   fi

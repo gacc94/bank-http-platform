@@ -22,8 +22,12 @@
         "lint:fix": "oxlint --fix .",
         "typecheck": "nx run-many -t typecheck",
         "build": "nx run-many -t build",
+        "build:packages": "nx run-many -t build --projects=\"packages/*\" --output-style=static",
+        "pack:packages": "node scripts/pack-packages.mjs",
         "test": "nx run-many -t test",
         "test:build": "nx run-many -t test:build",
+        "test:pr": "nx affected --targets=lint,typecheck,test,build,test:build --output-style=static",
+        "test:ci": "nx run-many --targets=lint,typecheck,test,build,test:build --output-style=static",
         "release:dry": "nx release --skip-publish --dry-run"
     },
     "dependencies": {},

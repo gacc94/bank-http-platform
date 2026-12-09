@@ -11,93 +11,64 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
     cancel-in-progress: true
 
-permissions:
-    contents: read
+permissions: {}
 
 jobs:
-    test-and-pack:
-        name: Test, Validate & Pack
+    verify:
+        name: Verify (Format, Lint, Types, Tests & Exports)
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
         steps:
             - name: Checkout
-              uses: actions/checkout@v4
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
+                  persist-credentials: false
 
-            - name: Setup pnpm
-              uses: pnpm/action-setup@v4
+            - name: Setup Workspace
+              uses: ./.github/actions/setup
 
-            - name: Setup Node.js
-              uses: actions/setup-node@v4
-              with:
-                  node-version: 24
-                  cache: pnpm
-
-            - name: Install dependencies
-              run: pnpm install --frozen-lockfile
+            - name: Check formatting
+              run: pnpm run format:check
 
             - name: Determine base and head SHAs for Nx affected
               if: github.event_name == 'pull_request'
-              uses: nrwl/nx-set-shas@v4
+              uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
               with:
                   main-branch-name: main
 
-            - name: Lint
+            - name: Run checks (Nx affected on PR, full workspace on push)
               run: |
                   if [ "${{ github.event_name }}" = "pull_request" ]; then
-                    pnpm nx affected -t lint --output-style=static
+                    pnpm run test:pr
                   else
-                    pnpm nx run-many -t lint --output-style=static
+                    pnpm run test:ci
                   fi
 
-            - name: Typecheck
-              run: |
-                  if [ "${{ github.event_name }}" = "pull_request" ]; then
-                    pnpm nx affected -t typecheck --output-style=static
-                  else
-                    pnpm nx run-many -t typecheck --output-style=static
-                  fi
+    pack:
+        name: Pack & Audit Distributable Packages (.tgz)
+        needs: [verify]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-            - name: Run unit and integration tests
-              run: |
-                  if [ "${{ github.event_name }}" = "pull_request" ]; then
-                    pnpm nx affected -t test --output-style=static
-                  else
-                    pnpm nx run-many -t test --output-style=static
-                  fi
+            - name: Setup Workspace
+              uses: ./.github/actions/setup
 
-            - name: Build packages and apps
-              run: |
-                  if [ "${{ github.event_name }}" = "pull_request" ]; then
-                    pnpm nx affected -t build --output-style=static
-                  else
-                    pnpm nx run-many -t build --output-style=static
-                  fi
+            - name: Build publishable packages
+              run: pnpm run build:packages
 
-            - name: Validate distributable exports (publint & attw)
-              run: |
-                  if [ "${{ github.event_name }}" = "pull_request" ]; then
-                    pnpm nx affected -t test:build --output-style=static
-                  else
-                    pnpm nx run-many -t test:build --output-style=static
-                  fi
-
-            - name: Pack distributable packages (.tgz)
-              run: |
-                  mkdir -p dist-packages
-                  OUT_DIR="$(pwd)/dist-packages"
-                  pnpm nx run-many -t build --projects="packages/*" --output-style=static
-                  for pkg in packages/*/package.json; do
-                    dir="$(dirname "$pkg")"
-                    if node -e "const p = require('./$pkg'); process.exit(p.private ? 1 : 0)"; then
-                      echo "Packing $dir..."
-                      (cd "$dir" && pnpm pack --pack-destination "$OUT_DIR")
-                    fi
-                  done
-                  ls -lh "$OUT_DIR"
+            - name: Pack and audit tarballs (.tgz)
+              run: pnpm run pack:packages
 
             - name: Upload distributable packages
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: distributable-packages
                   path: dist-packages/*.tgz
