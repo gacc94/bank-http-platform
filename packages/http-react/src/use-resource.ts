@@ -11,7 +11,7 @@ import {
     type ResourceStatus,
     type UnwrapHttpResponse,
 } from '@bank/http-core';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { usePlatformClient } from './context';
 
@@ -47,6 +47,26 @@ const noopSubscribe = (): (() => void) => () => {};
 const getIdleSnapshot = <TData>(): ResourceState<TData> => IDLE_RESOURCE_STATE;
 
 /**
+ * Holds a stable parser function identity per hook instance so inline arrow
+ * functions like `parse: (raw) => ...` never create new `PlatformClient` view
+ * entries or re-trigger `useSyncExternalStore` subscriptions across re-renders,
+ * while still isolating distinct hook instances sharing the same cached URL.
+ */
+class ParseHolder<TData> {
+    private latest: ((value: unknown) => TData) | undefined;
+
+    constructor(initial: ((value: unknown) => TData) | undefined) {
+        this.latest = initial;
+    }
+
+    readonly parse = (value: unknown): TData => (this.latest ? this.latest(value) : (value as TData));
+
+    sync(next: ((value: unknown) => TData) | undefined): void {
+        this.latest = next;
+    }
+}
+
+/**
  * Primary declarative overload: accepts a URL string or `ResourceRequest`
  * (`{ url, params, headers, method, credentials, ... }`) with optional `parse`
  * mapper/validator. Passing `null`, `undefined`, or an empty URL skips fetching
@@ -79,6 +99,11 @@ export function useResource<TData, TKey extends ResourceKey = ResourceKey>(
     const options: UseResourceOptions<TData> =
         (typeof fetcherOrOptions === 'function' ? maybeOptions : fetcherOrOptions) ?? {};
 
+    const [parseHolder] = useState(() => new ParseHolder(options.parse));
+    useEffect(() => {
+        parseHolder.sync(options.parse);
+    });
+
     const isEnabled = options.enabled ?? true;
     const isInactive =
         !isEnabled ||
@@ -87,14 +112,15 @@ export function useResource<TData, TKey extends ResourceKey = ResourceKey>(
         (!customFetcher && typeof keyOrRequest === 'string' && keyOrRequest.trim().length === 0) ||
         (!customFetcher && isResourceRequest(keyOrRequest) && keyOrRequest.url.trim().length === 0);
 
-    // `PlatformClient.resource()` deduplicates by deterministic key hash and
-    // returns the exact same `Resource` instance across re-renders for
-    // equivalent inline request objects while keeping the latest fetcher/parse.
+    // `PlatformClient.resource()` shares one cached raw network entry across
+    // distinct parsers while returning a referentially stable view per hook.
     const resource: Resource<TData> | undefined = isInactive
         ? undefined
         : customFetcher
           ? (client.resource<TData, TKey>(keyOrRequest as TKey, customFetcher) as Resource<TData>)
-          : client.resource<TData>(keyOrRequest as string | ResourceRequest, { parse: options.parse });
+          : client.resource<TData>(keyOrRequest as string | ResourceRequest, {
+                parse: options.parse ? parseHolder.parse : undefined,
+            });
 
     const subscribe = useCallback(
         (onStoreChange: () => void) => (resource ? resource.subscribe(onStoreChange) : noopSubscribe()),
