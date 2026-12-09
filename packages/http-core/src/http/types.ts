@@ -54,6 +54,9 @@ export interface HttpResponse<TData> {
     readonly correlationId: string;
 }
 
+/** Extracts `TData` when a callback returns `HttpResponse<TData>`, otherwise preserves `TResult`. */
+export type UnwrapHttpResponse<TResult> = TResult extends HttpResponse<infer TData> ? TData : TResult;
+
 /**
  * Infrastructure port abstracting the underlying HTTP engine (Ports & Adapters).
  * Decouples `ApiClient` from `fetch` so unit tests can inject a deterministic
@@ -96,6 +99,16 @@ export interface RequestOptions<TBody = unknown> {
     loadingKey?: string;
     /** Set to `false` for silent background requests (e.g. telemetry/polling). */
     trackLoading?: boolean;
+}
+
+/**
+ * Declarative HTTP request descriptor accepted by `PlatformClient.resource()`
+ * and `PlatformClient.mutation()`. Mirrors `RequestOptions` without exposing
+ * `signal`, since resource cancellation is managed automatically.
+ */
+export interface ResourceRequest<TBody = unknown> extends Omit<RequestOptions<TBody>, 'signal'> {
+    readonly url: string;
+    readonly method?: HttpMethod;
 }
 
 export interface HttpClientConfig {

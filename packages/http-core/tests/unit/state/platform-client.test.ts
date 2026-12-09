@@ -102,7 +102,8 @@ describe('PlatformClient resource cache & invalidation', () => {
         const unsub = list.subscribe(() => {});
         await list.fetch();
 
-        const createMovement = client.mutation(async () => 'created', {
+        const createMovement = client.mutation({
+            mutationFn: async () => 'created',
             invalidates: ['/movements'],
         });
         await createMovement.mutateAsync(undefined);
@@ -118,7 +119,7 @@ describe('PlatformClient resource cache & invalidation', () => {
         let resolveStaleGet: ((value: string[]) => void) | undefined;
         let callCount = 0;
 
-        const movements = client.resource<string[]>('/movements', (_http, signal) => {
+        const movements = client.resource<string[]>('/movements', (_http, _key, signal) => {
             callCount += 1;
             if (callCount === 1) {
                 firstSignal = signal;
@@ -173,7 +174,8 @@ describe('PlatformClient resource cache & invalidation', () => {
         const callbackFailure = new Error('toast render failed');
         const onCallbackError = vi.fn<(error: unknown, phase: MutationCallbackPhase, vars: string) => void>();
 
-        const mutation = client.mutation<string, string>(async () => 'created', {
+        const mutation = client.mutation<string, string>({
+            mutationFn: async () => 'created',
             onSuccess: () => {
                 throw callbackFailure;
             },
@@ -232,10 +234,9 @@ describe('PlatformClient resource cache & invalidation', () => {
         const client = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
         const filter = { status: 'active' };
 
-        const resource = client.resource(['/accounts', filter] as const, async (http, signal, [url, params]) => {
-            const response = await http.get<string>(url, { params, signal });
-            return response.data;
-        });
+        const resource = client.resource(['/accounts', filter] as const, (http, [url, params]) =>
+            http.get<string>(url, { params }),
+        );
         const unsub = resource.subscribe(() => {});
 
         await resource.fetch();
@@ -256,5 +257,117 @@ describe('PlatformClient resource cache & invalidation', () => {
 
         expect(() => client.resource('   ')).toThrow(TypeError);
         expect(() => client.resource(['/accounts'] as unknown as string)).toThrow(TypeError);
+    });
+
+    it('supports declarative ResourceRequest with params, headers, credentials, and parse mapper', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async () => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: [{ id: 'acc-1', saldo: '250.5' }],
+        }));
+        const client = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
+
+        const accounts = client.resource(
+            {
+                url: '/accounts',
+                params: { status: 'active' },
+                headers: { 'X-Channel': 'web' },
+                credentials: 'include',
+            },
+            {
+                parse: (raw) =>
+                    (raw as Array<{ id: string; saldo: string }>).map((item) => ({
+                        id: item.id,
+                        balance: Number(item.saldo),
+                    })),
+            },
+        );
+
+        await accounts.fetch();
+
+        expect(accounts.getSnapshot().data).toEqual([{ id: 'acc-1', balance: 250.5 }]);
+        expect(send).toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: 'http://bank.local/api/accounts?status=active',
+                credentials: 'include',
+                headers: expect.objectContaining({ 'X-Channel': 'web' }),
+            }),
+        );
+    });
+
+    it('normalizes parse mapper failures into PARSE_ERROR preserving status and correlationId', async () => {
+        const client = createPlatformClient({
+            baseUrl: 'http://bank.local/api',
+            correlationIdFactory: () => 'corr-parse-1',
+            transport: {
+                send: async () => ({
+                    status: 200,
+                    ok: true,
+                    headers: new Headers(),
+                    data: { unexpected: true },
+                }),
+            },
+        });
+
+        const resource = client.resource('/accounts', {
+            parse: () => {
+                throw new Error('Invalid account schema');
+            },
+        });
+
+        await resource.fetch();
+
+        expect(resource.getSnapshot().status).toBe('error');
+        expect(resource.getSnapshot().error).toMatchObject({
+            code: 'PARSE_ERROR',
+            status: 200,
+            correlationId: 'corr-parse-1',
+            message: 'Invalid account schema',
+            retryable: false,
+        });
+    });
+
+    it('binds AbortSignal automatically to http inside custom fetchers without manual forwarding', async () => {
+        let capturedSignal: AbortSignal | undefined;
+        const client = createPlatformClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: (req) => {
+                    capturedSignal = req.signal;
+                    return new Promise<RawResponse>(() => {});
+                },
+            },
+        });
+
+        const resource = client.resource('/accounts', (http) => http.get<string[]>('/accounts'));
+        void resource.fetch();
+
+        expect(capturedSignal?.aborted).toBe(false);
+        resource.cancel();
+        expect(capturedSignal?.aborted).toBe(true);
+    });
+
+    it('supports declarative request builder with parse and auto-unwrapping mutationFn on PlatformClient.mutation()', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async (req) => ({
+            status: 201,
+            ok: true,
+            headers: new Headers(),
+            data: { id: 'mov-9', body: req.body },
+        }));
+        const client = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
+
+        const declarative = client.mutation({
+            request: (amount: number) => ({ url: '/movements', body: { amount } }),
+            parse: (raw) => (raw as { id: string }).id,
+        });
+        const unwrappedFn = client.mutation({
+            mutationFn: (id: string, http) => http.delete<{ id: string }>(`/movements/${id}`),
+        });
+
+        await expect(declarative.mutateAsync(150)).resolves.toBe('mov-9');
+        await expect(unwrappedFn.mutateAsync('mov-9')).resolves.toMatchObject({ id: 'mov-9' });
+        expect(send).toHaveBeenNthCalledWith(1, expect.objectContaining({ method: 'POST', body: { amount: 150 } }));
+        expect(send).toHaveBeenNthCalledWith(2, expect.objectContaining({ method: 'DELETE' }));
     });
 });

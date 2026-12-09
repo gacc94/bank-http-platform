@@ -6,7 +6,7 @@ export { mergeHeaders } from './utils/headers';
 export { buildRequestUrl, normalizeRoutePath } from './utils/url';
 
 // HTTP layer
-export { createApiClient } from './http/api-client';
+export { bindAbortSignalToClient, createApiClient, isHttpResponse, unwrapResponseData } from './http/api-client';
 export {
     HttpError,
     composeErrorHandlers,
@@ -37,13 +37,17 @@ export type {
     QueryParamValue,
     RawResponse,
     RequestOptions,
+    ResourceRequest,
     RetryConfig,
+    UnwrapHttpResponse,
 } from './http/types';
 
 // State layer
 export {
+    deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
     hashResourceKey,
+    isResourceRequest,
     matchesResourcePrefix,
     normalizeResourceKey,
     type NormalizedResourceKey,
@@ -61,8 +65,12 @@ export {
     PlatformClient,
     createPlatformClient,
     isPlatformClient,
+    type PlatformFnMutationConfig,
+    type PlatformMutationConfig,
     type PlatformMutationOptions,
+    type PlatformRequestMutationConfig,
     type PlatformResourceFetcher,
+    type PlatformResourceOptions,
 } from './state/platform-client';
 export {
     IDLE_RESOURCE_STATE,

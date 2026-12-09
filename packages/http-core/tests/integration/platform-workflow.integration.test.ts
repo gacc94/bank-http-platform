@@ -41,19 +41,16 @@ afterAll(() => server.close());
 describe('PlatformClient end-to-end workflow integration (MSW)', () => {
     it('refetches active Resource automatically after a POST Mutation invalidates its route', async () => {
         const platform = createPlatformClient({ baseUrl: BASE_URL });
-        const movements = platform.resource('/movements', (httpClient, signal) =>
-            httpClient.get<Movement[]>('/movements', { signal }).then((res) => res.data),
-        );
+        const movements = platform.resource<Movement[]>('/movements');
 
         const unsubscribe = movements.subscribe(() => {});
         await movements.fetch();
         expect(movements.getSnapshot().data).toHaveLength(1);
 
-        const createMovement = platform.mutation<Omit<Movement, 'id'>, Movement>(
-            (httpClient, payload) =>
-                httpClient.post<Movement, Omit<Movement, 'id'>>('/movements', payload).then((res) => res.data),
-            { invalidates: ['/movements'] },
-        );
+        const createMovement = platform.mutation<Omit<Movement, 'id'>, Movement>({
+            request: (payload) => ({ url: '/movements', method: 'POST', body: payload }),
+            invalidates: ['/movements'],
+        });
 
         const created = await createMovement.mutateAsync({
             accountId: 'acc-1',
@@ -70,9 +67,7 @@ describe('PlatformClient end-to-end workflow integration (MSW)', () => {
 
     it('purges cached movement data on clear() so a new session fetches fresh data', async () => {
         const platform = createPlatformClient({ baseUrl: BASE_URL });
-        const movements = platform.resource('/movements', (httpClient, signal) =>
-            httpClient.get<Movement[]>('/movements', { signal }).then((res) => res.data),
-        );
+        const movements = platform.resource<Movement[]>('/movements');
 
         await movements.fetch();
         expect(movements.getSnapshot().data).toHaveLength(1);

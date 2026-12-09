@@ -147,3 +147,95 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
         interceptors,
     };
 }
+
+/**
+ * Type guard recognizing `HttpResponse<T>` envelopes returned by `ApiClient`
+ * (including shallow clones created by interceptors such as `{ ...res, data }`).
+ * Checking `headers instanceof Headers` prevents false positives on JSON DTOs.
+ */
+export function isHttpResponse<TData = unknown>(value: unknown): value is HttpResponse<TData> {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    const record = value as Record<string, unknown>;
+    return (
+        'data' in record &&
+        typeof record['status'] === 'number' &&
+        record['headers'] instanceof Headers &&
+        typeof record['durationMs'] === 'number' &&
+        typeof record['correlationId'] === 'string'
+    );
+}
+
+/** Unwraps `HttpResponse<T>.data` when given an `HttpResponse`, otherwise returns `value` as-is. */
+export function unwrapResponseData<TResult>(
+    value: TResult,
+): TResult extends HttpResponse<infer TData> ? TData : TResult {
+    return (isHttpResponse(value) ? value.data : value) as TResult extends HttpResponse<infer TData> ? TData : TResult;
+}
+
+/**
+ * Wraps an `ApiClient` so every HTTP call automatically inherits `defaultSignal`
+ * (combining it cleanly with any caller-supplied `options.signal`). Used by
+ * `PlatformClient.resource()` so custom fetchers get automatic cancellation
+ * without manually threading `{ signal }` into every request.
+ */
+export function bindAbortSignalToClient(client: ApiClient, defaultSignal: AbortSignal): ApiClient {
+    const withSignal = <TBody>(options?: RequestOptions<TBody>): RequestOptions<TBody> => {
+        if (!options?.signal) {
+            return { ...options, signal: defaultSignal };
+        }
+        return { ...options, signal: combineAbortSignals(defaultSignal, options.signal) };
+    };
+
+    return {
+        request: <TData, TBody = unknown>(method: HttpMethod, path: string, options?: RequestOptions<TBody>) =>
+            client.request<TData, TBody>(method, path, withSignal(options)),
+        get: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) =>
+            client.get<TData>(path, withSignal(options)),
+        post: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
+            client.post<TData, TBody>(path, body, withSignal(options)),
+        put: <TData, TBody = unknown>(path: string, body?: TBody, options?: Omit<RequestOptions<TBody>, 'body'>) =>
+            client.put<TData, TBody>(path, body, withSignal(options)),
+        delete: <TData>(path: string, options?: Omit<RequestOptions, 'body'>) =>
+            client.delete<TData>(path, withSignal(options)),
+        loading: client.loading,
+        interceptors: client.interceptors,
+    };
+}
+
+function combineAbortSignals(primary: AbortSignal, secondary: AbortSignal): AbortSignal {
+    if (primary === secondary) {
+        return primary;
+    }
+    if (typeof AbortSignal.any === 'function') {
+        return AbortSignal.any([primary, secondary]);
+    }
+
+    const controller = new AbortController();
+    if (primary.aborted) {
+        controller.abort(primary.reason);
+        return controller.signal;
+    }
+    if (secondary.aborted) {
+        controller.abort(secondary.reason);
+        return controller.signal;
+    }
+
+    const cleanup = () => {
+        primary.removeEventListener('abort', onPrimaryAbort);
+        secondary.removeEventListener('abort', onSecondaryAbort);
+    };
+    const onPrimaryAbort = () => {
+        cleanup();
+        controller.abort(primary.reason);
+    };
+    const onSecondaryAbort = () => {
+        cleanup();
+        controller.abort(secondary.reason);
+    };
+
+    primary.addEventListener('abort', onPrimaryAbort, { once: true });
+    secondary.addEventListener('abort', onSecondaryAbort, { once: true });
+    return controller.signal;
+}

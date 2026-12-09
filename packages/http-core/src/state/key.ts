@@ -1,3 +1,4 @@
+import type { ResourceRequest } from '../http/types';
 import { normalizeRoutePath } from '../utils/url';
 
 /**
@@ -31,6 +32,16 @@ export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
     return cloned;
 }
 
+/** Type guard distinguishing a declarative `ResourceRequest` object from tuple/string `ResourceKey`s. */
+export function isResourceRequest(value: unknown): value is ResourceRequest {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        typeof (value as Record<string, unknown>)['url'] === 'string'
+    );
+}
+
 /**
  * Derives a collision-free `ResourceKey` from a full or relative URL string.
  * Preserves query parameters via `URLSearchParams` (and origin for absolute URLs)
@@ -38,15 +49,82 @@ export function normalizeResourceKey(key: ResourceKey): NormalizedResourceKey {
  * (e.g. `invalidate('/accounts')`) still refreshes `/accounts?status=active`.
  */
 export function deriveResourceKeyFromUrl(url: string): ResourceKey {
+    const parsed = parseUrlParts(url);
+    if (!parsed.origin && parsed.searchParams.size === 0) {
+        return parsed.pathPart;
+    }
+
+    const segments: unknown[] = [parsed.pathPart];
+    if (parsed.origin) {
+        segments.push(parsed.origin);
+    }
+    if (parsed.searchParams.size > 0) {
+        segments.push(parsed.searchParams);
+    }
+    return segments;
+}
+
+/**
+ * Derives a collision-free `ResourceKey` from a declarative `ResourceRequest`.
+ * Merges `request.params` into any URL query parameters so `{ url: '/accounts',
+ * params: { status: 'active' } }` resolves to the exact same cache entry as
+ * `'/accounts?status=active'`, while isolating distinct methods, bodies, or
+ * headers and keeping the canonical pathname as segment `0` for prefix invalidation.
+ */
+export function deriveResourceKeyFromRequest(request: ResourceRequest): ResourceKey {
+    const parsed = parseUrlParts(request.url);
+    if (request.params) {
+        for (const [key, value] of Object.entries(request.params)) {
+            if (value !== undefined && value !== null) {
+                parsed.searchParams.set(key, String(value));
+            }
+        }
+    }
+
+    const method = request.method ?? 'GET';
+    const normalizedHeaders = normalizeRequestHeadersForKey(request.headers);
+    const hasMeta = method !== 'GET' || request.body !== undefined || normalizedHeaders !== undefined;
+
+    if (!parsed.origin && parsed.searchParams.size === 0 && !hasMeta) {
+        return parsed.pathPart;
+    }
+
+    const segments: unknown[] = [parsed.pathPart];
+    if (parsed.origin) {
+        segments.push(parsed.origin);
+    }
+    if (parsed.searchParams.size > 0) {
+        segments.push(parsed.searchParams);
+    }
+    if (hasMeta) {
+        const meta: Record<string, unknown> = {};
+        if (method !== 'GET') {
+            meta['method'] = method;
+        }
+        if (request.body !== undefined) {
+            meta['body'] = request.body;
+        }
+        if (normalizedHeaders !== undefined) {
+            meta['headers'] = normalizedHeaders;
+        }
+        segments.push(meta);
+    }
+
+    return segments;
+}
+
+function parseUrlParts(url: string): { pathPart: string; origin?: string; searchParams: URLSearchParams } {
     const trimmed = url.trim();
     if (/^https?:\/\//i.test(trimmed)) {
         try {
             const parsed = new URL(trimmed);
-            return parsed.search.length > 1
-                ? [parsed.pathname, parsed.origin, parsed.searchParams]
-                : [parsed.pathname, parsed.origin];
+            return {
+                pathPart: parsed.pathname,
+                origin: parsed.origin,
+                searchParams: new URLSearchParams(parsed.searchParams),
+            };
         } catch {
-            return trimmed;
+            return { pathPart: trimmed, searchParams: new URLSearchParams() };
         }
     }
 
@@ -56,10 +134,28 @@ export function deriveResourceKeyFromUrl(url: string): ResourceKey {
     if (queryIndex >= 0) {
         const pathPart = withoutHash.slice(0, queryIndex);
         const queryPart = withoutHash.slice(queryIndex + 1);
-        return queryPart.length > 0 ? [pathPart, new URLSearchParams(queryPart)] : pathPart;
+        return {
+            pathPart,
+            searchParams: queryPart.length > 0 ? new URLSearchParams(queryPart) : new URLSearchParams(),
+        };
     }
 
-    return withoutHash;
+    return { pathPart: withoutHash, searchParams: new URLSearchParams() };
+}
+
+function normalizeRequestHeadersForKey(headers?: Record<string, string>): Record<string, string> | undefined {
+    if (!headers) {
+        return undefined;
+    }
+    const entries = Object.entries(headers);
+    if (entries.length === 0) {
+        return undefined;
+    }
+    const normalized = Object.create(null) as Record<string, string>;
+    for (const [key, value] of entries) {
+        normalized[key.toLowerCase()] = value;
+    }
+    return normalized;
 }
 
 /**

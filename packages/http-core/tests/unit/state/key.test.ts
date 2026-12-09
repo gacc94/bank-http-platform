@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
     hashResourceKey,
+    isResourceRequest,
     matchesResourcePrefix,
     normalizeResourceKey,
 } from '../../../src/index';
@@ -255,5 +257,50 @@ describe('deriveResourceKeyFromUrl', () => {
         const derived = deriveResourceKeyFromUrl('/accounts?status=active');
 
         expect(matchesResourcePrefix(normalizeResourceKey(derived), normalizeResourceKey('/accounts'))).toBe(true);
+    });
+});
+
+describe('isResourceRequest & deriveResourceKeyFromRequest', () => {
+    it('distinguishes ResourceRequest objects from string and tuple ResourceKeys', () => {
+        expect(isResourceRequest({ url: '/accounts' })).toBe(true);
+        expect(isResourceRequest('/accounts')).toBe(false);
+        expect(isResourceRequest(['/accounts', { page: 1 }])).toBe(false);
+        expect(isResourceRequest(null)).toBe(false);
+    });
+
+    it('hashes equivalent URL query strings and ResourceRequest params to the same cache key', () => {
+        const fromUrl = deriveResourceKeyFromUrl('/accounts?status=active&page=1');
+        const fromRequest = deriveResourceKeyFromRequest({
+            url: '/accounts',
+            params: { page: 1, status: 'active', ignored: undefined },
+        });
+
+        expect(hashResourceKey(fromRequest)).toBe(hashResourceKey(fromUrl));
+        expect(matchesResourcePrefix(normalizeResourceKey(fromRequest), normalizeResourceKey('/accounts'))).toBe(true);
+    });
+
+    it('isolates distinct methods, bodies, and case-insensitive headers while keeping segment 0 as path', () => {
+        const getKey = deriveResourceKeyFromRequest({ url: '/movements/search' });
+        const postA = deriveResourceKeyFromRequest({
+            url: '/movements/search',
+            method: 'POST',
+            body: { min: 100 },
+            headers: { 'Accept-Language': 'es' },
+        });
+        const postASameHeaderCase = deriveResourceKeyFromRequest({
+            url: '/movements/search',
+            method: 'POST',
+            body: { min: 100 },
+            headers: { 'accept-language': 'es' },
+        });
+        const postB = deriveResourceKeyFromRequest({
+            url: '/movements/search',
+            method: 'POST',
+            body: { min: 200 },
+        });
+
+        expect(hashResourceKey(postA)).toBe(hashResourceKey(postASameHeaderCase));
+        expect(new Set([hashResourceKey(getKey), hashResourceKey(postA), hashResourceKey(postB)]).size).toBe(3);
+        expect(matchesResourcePrefix(normalizeResourceKey(postA), normalizeResourceKey('/movements'))).toBe(true);
     });
 });

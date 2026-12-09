@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
     HttpError,
+    bindAbortSignalToClient,
     createApiClient,
+    isHttpResponse,
+    unwrapResponseData,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
@@ -374,5 +377,42 @@ describe('createApiClient', () => {
         await client.get('/accounts', { trackLoading: false });
 
         expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('identifies HttpResponse envelopes safely via isHttpResponse and unwrapResponseData', async () => {
+        const client = createApiClient({ baseUrl: 'http://bank.local/api', transport: okTransport({ id: 'acc-1' }) });
+        const response = await client.get<{ id: string }>('/accounts/1');
+        const plainDto = { data: 'not-a-response', status: 200, headers: {}, durationMs: 1, correlationId: 'x' };
+
+        expect(isHttpResponse(response)).toBe(true);
+        expect(isHttpResponse({ ...response, data: { id: 'mapped' } })).toBe(true);
+        expect(isHttpResponse(plainDto)).toBe(false);
+        expect(unwrapResponseData(response)).toEqual({ id: 'acc-1' });
+        expect(unwrapResponseData(plainDto)).toBe(plainDto);
+    });
+
+    it('propagates bound AbortSignal and combines it with per-call signals via bindAbortSignalToClient', async () => {
+        const capturedSignals: Array<AbortSignal | undefined> = [];
+        const baseClient = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async (req) => {
+                    capturedSignals.push(req.signal);
+                    return { status: 200, ok: true, headers: new Headers(), data: null };
+                },
+            },
+        });
+
+        const defaultController = new AbortController();
+        const customController = new AbortController();
+        const scoped = bindAbortSignalToClient(baseClient, defaultController.signal);
+
+        await scoped.get('/accounts');
+        await scoped.get('/accounts', { signal: customController.signal });
+
+        expect(capturedSignals[0]).toBe(defaultController.signal);
+        expect(capturedSignals[1]?.aborted).toBe(false);
+        customController.abort();
+        expect(capturedSignals[1]?.aborted).toBe(true);
     });
 });
