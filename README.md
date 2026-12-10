@@ -4,11 +4,11 @@ Monorepo con una librería HTTP independiente de frameworks (`@bank-http/core`),
 
 ## Paquetes
 
-| Paquete                  | Descripción                                                              | Documentación                               |
-| ------------------------ | ------------------------------------------------------------------------ | ------------------------------------------- |
-| **`@bank-http/core`**    | Cliente REST agnóstico sin dependencias, manejo de errores y carga.      | [README](./packages/http-core/README.md)    |
-| **`@bank-http/angular`** | Adaptador para Angular 20+ (DI funcional, Signals y modo _zoneless_).    | [README](./packages/http-angular/README.md) |
-| **`@bank-http/react`**   | Adaptador para React 18/19 (Context y hooks con `useSyncExternalStore`). | [README](./packages/http-react/README.md)   |
+| Paquete                  | Descripción                                                              | Documentación                               | npm                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------ | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **`@bank-http/core`**    | Cliente REST agnóstico sin dependencias, manejo de errores y carga.      | [README](./packages/http-core/README.md)    | [npmjs.com/package/@bank-http/core](https://www.npmjs.com/package/@bank-http/core)       |
+| **`@bank-http/angular`** | Adaptador para Angular 20+ (DI funcional, Signals y modo _zoneless_).    | [README](./packages/http-angular/README.md) | [npmjs.com/package/@bank-http/angular](https://www.npmjs.com/package/@bank-http/angular) |
+| **`@bank-http/react`**   | Adaptador para React 18/19 (Context y hooks con `useSyncExternalStore`). | [README](./packages/http-react/README.md)   | [npmjs.com/package/@bank-http/react](https://www.npmjs.com/package/@bank-http/react)     |
 
 ## Documentación
 
