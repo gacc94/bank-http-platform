@@ -16,6 +16,7 @@ export default defineConfig({
         '.claude/**',
         '.gemini/**',
         'pnpm-lock.yaml',
+        '**/CHANGELOG.md',
     ],
     overrides: [],
 });
