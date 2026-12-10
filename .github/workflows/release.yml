@@ -8,11 +8,11 @@ on:
                 type: boolean
                 default: true
             specifier:
-                description: 'Optional explicit SemVer bump (leave empty to infer from Conventional Commits)'
+                description: 'Version bump mode: auto (infer from Conventional Commits) or explicit SemVer override'
                 type: choice
-                default: ''
+                default: auto
                 options:
-                    - ''
+                    - auto
                     - patch
                     - minor
                     - major
@@ -56,25 +56,37 @@ jobs:
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
             - name: Version packages and generate changelogs
+              id: version
               env:
                   DRY_RUN: ${{ inputs.dry_run }}
                   SPECIFIER: ${{ inputs.specifier }}
                   LEFTHOOK: '0'
               run: |
+                  BEFORE_VERSION="$(node -p "require('./packages/http-core/package.json').version")"
                   ARGS="--skip-publish"
-                  if [ -n "$SPECIFIER" ]; then
+                  if [ "$SPECIFIER" != "auto" ]; then
                     ARGS="$SPECIFIER $ARGS"
                   fi
                   if [ "$DRY_RUN" = "true" ]; then
                     pnpm nx release $ARGS --dry-run
+                    echo "changed=true" >> "$GITHUB_OUTPUT"
                   else
                     pnpm nx release $ARGS
+                    AFTER_VERSION="$(node -p "require('./packages/http-core/package.json').version")"
+                    if [ "$BEFORE_VERSION" != "$AFTER_VERSION" ]; then
+                      echo "changed=true" >> "$GITHUB_OUTPUT"
+                    else
+                      echo "changed=false" >> "$GITHUB_OUTPUT"
+                      echo "No releasable commits since v${BEFORE_VERSION}; skipping publish."
+                    fi
                   fi
 
             - name: Build packages
+              if: steps.version.outputs.changed == 'true'
               run: pnpm run build:packages
 
             - name: Publish @bank-http/* to npmjs.org (OIDC Trusted Publishing)
+              if: steps.version.outputs.changed == 'true'
               env:
                   DRY_RUN: ${{ inputs.dry_run }}
                   DIST_TAG: ${{ inputs.specifier == 'prerelease' && 'next' || 'latest' }}
@@ -87,7 +99,7 @@ jobs:
                   fi
 
             - name: Push release commit, tag, and create GitHub Release
-              if: inputs.dry_run == false
+              if: inputs.dry_run == false && steps.version.outputs.changed == 'true'
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   PRERELEASE_FLAG: ${{ inputs.specifier == 'prerelease' && '--prerelease' || '--latest' }}
