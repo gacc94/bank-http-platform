@@ -10,19 +10,6 @@ Monorepo con una librería HTTP independiente de frameworks (`@bank-http/core`),
 | **`@bank-http/angular`** | Adaptador para Angular 20+ (DI funcional, Signals y modo _zoneless_).    | [README](./packages/http-angular/README.md) |
 | **`@bank-http/react`**   | Adaptador para React 18/19 (Context y hooks con `useSyncExternalStore`). | [README](./packages/http-react/README.md)   |
 
-## Ejecución local
-
-```bash
-pnpm install
-pnpm run build:packages
-```
-
-| Aplicación                | Descripción                     | Comando                                 |
-| ------------------------- | ------------------------------- | --------------------------------------- |
-| **`@bank/mock-api`**      | API REST simulada (`:3001`)     | `pnpm --filter @bank/mock-api dev`      |
-| **`@bank/accounts-app`**  | Consumidor Angular 22 (`:4200`) | `pnpm --filter @bank/accounts-app dev`  |
-| **`@bank/movements-app`** | Consumidor React 19 (`:4300`)   | `pnpm --filter @bank/movements-app dev` |
-
 ## Documentación
 
 | Documento                                                                          | Contenido                                                                                                                                                                                                                                                                                                                                                                           |
