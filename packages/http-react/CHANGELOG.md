@@ -1,3 +1,13 @@
+## 0.1.3 (2026-12-10)
+
+### 🩹 Fixes
+
+- **adapters:** 🐛 harden Angular lifecycle, SSR PendingTasks, retry merge and loading ([c385ee3](https://github.com/gacc94/bank-http-platform/commit/c385ee3))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.2 (2026-12-10)
 
 ### 🚀 Features

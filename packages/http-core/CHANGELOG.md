@@ -1,3 +1,13 @@
+## 0.1.3 (2026-12-10)
+
+### 🚀 Features
+
+- **http-core:** ✨ add isInactiveResourceInput and hashResourceInput helpers ([889ddf2](https://github.com/gacc94/bank-http-platform/commit/889ddf2))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.2 (2026-12-10)
 
 ### 🚀 Features
