@@ -533,4 +533,49 @@ describe('PlatformClient resource cache & invalidation', () => {
             status: 'success',
         });
     });
+
+    it('still invalidates observed cached resources when mutation.reset() is called mid-flight', async () => {
+        const movements = [{ id: 'mov-1' }];
+        let resolvePost: ((res: RawResponse) => void) | undefined;
+        const client = createPlatformClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: (req) => {
+                    if (req.method === 'POST') {
+                        return new Promise<RawResponse>((resolve) => {
+                            resolvePost = resolve;
+                        });
+                    }
+                    return Promise.resolve({
+                        status: 200,
+                        ok: true,
+                        headers: new Headers(),
+                        data: [...movements],
+                    });
+                },
+            },
+        });
+        const list = client.resource<Array<{ id: string }>>('/movements');
+        const unsub = list.subscribe(() => {});
+        await list.fetch();
+        const createMovement = client.mutation({
+            request: (id: string) => ({ url: '/movements', method: 'POST' as const, body: { id } }),
+            invalidates: ['/movements'],
+        });
+
+        const pending = createMovement.mutateAsync('mov-2');
+        createMovement.reset();
+        movements.push({ id: 'mov-2' });
+        resolvePost?.({ status: 201, ok: true, headers: new Headers(), data: { id: 'mov-2' } });
+        await pending;
+        unsub();
+
+        expect({
+            mutationStatus: createMovement.getSnapshot().status,
+            listLength: list.getSnapshot().data?.length,
+        }).toEqual({
+            mutationStatus: 'idle',
+            listLength: 2,
+        });
+    });
 });

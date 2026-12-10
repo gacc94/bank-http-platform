@@ -43,6 +43,33 @@ export function isResourceRequest(value: unknown): value is ResourceRequest {
 }
 
 /**
+ * Determines whether a resource input (`ResourceKey`, URL string, or `ResourceRequest`)
+ * represents an inactive/paused query that must remain idle without fetching.
+ */
+export function isInactiveResourceInput(input: unknown, hasCustomFetcher = false): boolean {
+    return (
+        input === null ||
+        input === undefined ||
+        (!hasCustomFetcher && typeof input === 'string' && input.trim().length === 0) ||
+        (!hasCustomFetcher && isResourceRequest(input) && input.url.trim().length === 0)
+    );
+}
+
+/**
+ * Computes the canonical cache identity hash for any active resource input
+ * (tuple/string `ResourceKey`, shorthand URL string, or `ResourceRequest`).
+ */
+export function hashResourceInput(input: ResourceKey | ResourceRequest, hasCustomFetcher = false): string {
+    if (hasCustomFetcher) {
+        return hashResourceKey(input as ResourceKey);
+    }
+    if (isResourceRequest(input)) {
+        return hashResourceKey(deriveResourceKeyFromRequest(input));
+    }
+    return hashResourceKey(deriveResourceKeyFromUrl(input as string));
+}
+
+/**
  * Derives a collision-free `ResourceKey` from a full or relative URL string.
  * Preserves query parameters via `URLSearchParams` (and origin for absolute URLs)
  * while keeping the canonical pathname as segment `0` so prefix invalidation

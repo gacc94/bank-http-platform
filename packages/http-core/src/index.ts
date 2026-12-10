@@ -46,7 +46,9 @@ export type {
 export {
     deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
+    hashResourceInput,
     hashResourceKey,
+    isInactiveResourceInput,
     isResourceRequest,
     matchesResourcePrefix,
     normalizeResourceKey,

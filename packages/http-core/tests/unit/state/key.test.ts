@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
     deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
+    hashResourceInput,
     hashResourceKey,
+    isInactiveResourceInput,
     isResourceRequest,
     matchesResourcePrefix,
     normalizeResourceKey,
@@ -431,5 +433,39 @@ describe('isResourceRequest & deriveResourceKeyFromRequest', () => {
             uniqueVariantCount: 3,
             matchesPrefix: true,
         });
+    });
+});
+
+describe('isInactiveResourceInput & hashResourceInput', () => {
+    it.each<unknown>([null, undefined, '', '   ', { url: '' }, { url: '   ' }])(
+        'marks %j as inactive when no custom fetcher is provided',
+        (candidate) => {
+            const inactive = isInactiveResourceInput(candidate, false);
+
+            expect(inactive).toBe(true);
+        },
+    );
+
+    it('treats non-empty string keys and custom-fetcher tuple keys as active', () => {
+        const result = {
+            urlActive: !isInactiveResourceInput('/accounts', false),
+            requestActive: !isInactiveResourceInput({ url: '/accounts' }, false),
+            customEmptyStringActive: !isInactiveResourceInput('', true),
+            customTupleActive: !isInactiveResourceInput(['/accounts'], true),
+        };
+
+        expect(result).toEqual({
+            urlActive: true,
+            requestActive: true,
+            customEmptyStringActive: true,
+            customTupleActive: true,
+        });
+    });
+
+    it('produces identical canonical hashes for equivalent URLs and ResourceRequest objects', () => {
+        const urlHash = hashResourceInput('/movements?type=DEBIT&page=1', false);
+        const requestHash = hashResourceInput({ url: '/movements', params: { page: 1, type: 'DEBIT' } }, false);
+
+        expect(urlHash).toBe(requestHash);
     });
 });
