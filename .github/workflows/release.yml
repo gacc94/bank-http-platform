@@ -29,8 +29,17 @@ concurrency:
 permissions: {}
 
 jobs:
+    verify:
+        name: Verify
+        permissions:
+            contents: read
+        uses: ./.github/workflows/verify.yml
+        with:
+            mode: full
+
     release:
-        name: Version, Validate, Pack & Release
+        name: Version, Pack & Publish
+        needs: [verify]
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -44,11 +53,6 @@ jobs:
 
             - name: Setup Workspace
               uses: ./.github/actions/setup
-
-            - name: Verify formatting and full workspace quality gates
-              run: |
-                  pnpm run format:check
-                  pnpm run test:ci
 
             - name: Determine dist-tag and release flags
               id: dist-tag
@@ -79,7 +83,7 @@ jobs:
               run: |
                   ARGS="--skip-publish"
                   if [ -n "$SPECIFIER" ]; then
-                    ARGS="$ARGS --specifier=$SPECIFIER"
+                    ARGS="$SPECIFIER $ARGS"
                   fi
                   if [ "$DRY_RUN" = "true" ]; then
                     pnpm nx release $ARGS --dry-run

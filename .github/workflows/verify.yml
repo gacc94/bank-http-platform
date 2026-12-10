@@ -1,0 +1,44 @@
+name: Verify Workspace
+
+on:
+    workflow_call:
+        inputs:
+            mode:
+                description: 'Scope of checks to run: affected (PR) or full (main/release)'
+                type: string
+                required: false
+                default: full
+
+permissions: {}
+
+jobs:
+    verify:
+        name: Typecheck, Tests, Build & Export Audit
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Setup Workspace
+              uses: ./.github/actions/setup
+
+            - name: Determine base and head SHAs for Nx affected
+              if: inputs.mode == 'affected'
+              uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
+              with:
+                  main-branch-name: main
+
+            - name: Run quality gates (typecheck, unit/integration tests, build, publint, attw)
+              env:
+                  VERIFY_MODE: ${{ inputs.mode }}
+              run: |
+                  if [ "$VERIFY_MODE" = "affected" ]; then
+                    pnpm run test:pr
+                  else
+                    pnpm run test:ci
+                  fi

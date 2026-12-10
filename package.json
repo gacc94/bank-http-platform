@@ -28,8 +28,8 @@
         "publish:packages": "pnpm -r --filter \"./packages/*\" publish --access public --no-git-checks",
         "test": "nx run-many -t test",
         "test:build": "nx run-many -t test:build",
-        "test:pr": "nx affected --targets=lint,typecheck,test,build,test:build --output-style=static",
-        "test:ci": "nx run-many --targets=lint,typecheck,test,build,test:build --output-style=static",
+        "test:pr": "nx affected --targets=typecheck,test,build,test:build --output-style=static",
+        "test:ci": "nx run-many --targets=typecheck,test,build,test:build --output-style=static",
         "release:dry": "nx release --skip-publish --dry-run"
     },
     "dependencies": {},

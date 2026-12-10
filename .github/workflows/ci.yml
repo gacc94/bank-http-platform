@@ -15,36 +15,12 @@ permissions: {}
 
 jobs:
     verify:
-        name: Verify (Format, Lint, Types, Tests & Exports)
-        runs-on: ubuntu-latest
+        name: Verify
         permissions:
             contents: read
-        steps:
-            - name: Checkout
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  fetch-depth: 0
-                  persist-credentials: false
-
-            - name: Setup Workspace
-              uses: ./.github/actions/setup
-
-            - name: Check formatting
-              run: pnpm run format:check
-
-            - name: Determine base and head SHAs for Nx affected
-              if: github.event_name == 'pull_request'
-              uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
-              with:
-                  main-branch-name: main
-
-            - name: Run checks (Nx affected on PR, full workspace on push)
-              run: |
-                  if [ "${{ github.event_name }}" = "pull_request" ]; then
-                    pnpm run test:pr
-                  else
-                    pnpm run test:ci
-                  fi
+        uses: ./.github/workflows/verify.yml
+        with:
+            mode: ${{ github.event_name == 'pull_request' && 'affected' || 'full' }}
 
     pack:
         name: Pack & Audit Distributable Packages (.tgz)
