@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
     verify:
-        name: Typecheck, Tests, Build & Export Audit
+        name: Typecheck, Tests, Build & Package Audit
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -21,7 +21,7 @@ jobs:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  fetch-depth: 0
+                  fetch-depth: ${{ inputs.mode == 'affected' && 0 || 1 }}
                   persist-credentials: false
 
             - name: Setup Workspace
@@ -33,7 +33,7 @@ jobs:
               with:
                   main-branch-name: main
 
-            - name: Run quality gates (typecheck, unit/integration tests, build, publint, attw)
+            - name: Run typecheck, tests, build, publint and attw
               env:
                   VERIFY_MODE: ${{ inputs.mode }}
               run: |
@@ -42,3 +42,7 @@ jobs:
                   else
                     pnpm run test:ci
                   fi
+
+            - name: Audit tarball contents
+              if: inputs.mode == 'full'
+              run: pnpm run pack:packages

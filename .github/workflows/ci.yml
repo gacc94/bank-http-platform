@@ -21,32 +21,3 @@ jobs:
         uses: ./.github/workflows/verify.yml
         with:
             mode: ${{ github.event_name == 'pull_request' && 'affected' || 'full' }}
-
-    pack:
-        name: Pack & Audit Distributable Packages (.tgz)
-        needs: [verify]
-        runs-on: ubuntu-latest
-        permissions:
-            contents: read
-        steps:
-            - name: Checkout
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-
-            - name: Setup Workspace
-              uses: ./.github/actions/setup
-
-            - name: Build publishable packages
-              run: pnpm run build:packages
-
-            - name: Pack and audit tarballs (.tgz)
-              run: pnpm run pack:packages
-
-            - name: Upload distributable packages
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: distributable-packages
-                  path: dist-packages/*.tgz
-                  if-no-files-found: error
-                  retention-days: 30

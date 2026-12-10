@@ -4,11 +4,7 @@ on:
     workflow_dispatch:
         inputs:
             dry_run:
-                description: 'Run release in dry-run mode without publishing, pushing tags, or creating a GitHub Release'
-                type: boolean
-                default: true
-            publish_npm:
-                description: 'Publish @bank-http/* packages to npmjs.org (uses OIDC Trusted Publishing or NPM_TOKEN)'
+                description: 'Preview version, changelog, and npm publish without publishing or pushing tags'
                 type: boolean
                 default: true
             specifier:
@@ -38,7 +34,7 @@ jobs:
             mode: full
 
     release:
-        name: Version, Pack & Publish
+        name: Version & Publish to npmjs
         needs: [verify]
         runs-on: ubuntu-latest
         permissions:
@@ -54,28 +50,12 @@ jobs:
             - name: Setup Workspace
               uses: ./.github/actions/setup
 
-            - name: Determine dist-tag and release flags
-              id: dist-tag
-              env:
-                  SPECIFIER: ${{ inputs.specifier }}
-              run: |
-                  BRANCH="${GITHUB_REF_NAME}"
-                  if [[ "$SPECIFIER" == "prerelease" || "$BRANCH" == *-pre ]]; then
-                    echo "tag=next" >> "$GITHUB_OUTPUT"
-                    echo "prerelease=true" >> "$GITHUB_OUTPUT"
-                  elif [[ "$BRANCH" == *-maint ]]; then
-                    echo "tag=maint" >> "$GITHUB_OUTPUT"
-                  else
-                    echo "tag=latest" >> "$GITHUB_OUTPUT"
-                    echo "latest=true" >> "$GITHUB_OUTPUT"
-                  fi
-
             - name: Configure Git identity
               run: |
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-            - name: Run Nx Release (version & changelog)
+            - name: Version packages and generate changelogs
               env:
                   DRY_RUN: ${{ inputs.dry_run }}
                   SPECIFIER: ${{ inputs.specifier }}
@@ -91,49 +71,27 @@ jobs:
                     pnpm nx release $ARGS
                   fi
 
-            - name: Rebuild, re-validate exports, and pack release tarballs (.tgz)
-              run: |
-                  pnpm run build:packages
-                  pnpm nx run-many -t test:build --projects="packages/*" --skip-nx-cache --output-style=static
-                  pnpm run pack:packages
+            - name: Build packages
+              run: pnpm run build:packages
 
-            - name: Upload release tarballs
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: release-packages
-                  path: dist-packages/*.tgz
-                  if-no-files-found: error
-                  retention-days: 90
-
-            - name: Dry-run npm publish
-              if: inputs.dry_run == true && inputs.publish_npm == true
+            - name: Publish @bank-http/* to npmjs.org (OIDC Trusted Publishing)
               env:
-                  DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
-              run: pnpm -r --filter "./packages/*" publish --access public --tag "$DIST_TAG" --dry-run --no-git-checks
-
-            - name: Publish @bank-http/* packages to npmjs.org
-              if: inputs.dry_run == false && inputs.publish_npm == true
-              env:
-                  DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
-                  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+                  DRY_RUN: ${{ inputs.dry_run }}
+                  DIST_TAG: ${{ inputs.specifier == 'prerelease' && 'next' || 'latest' }}
                   NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
               run: |
-                  if [ -n "$NPM_TOKEN" ]; then
-                    echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> ~/.npmrc
+                  if [ "$DRY_RUN" = "true" ]; then
+                    pnpm -r --filter "./packages/*" publish --access public --tag "$DIST_TAG" --dry-run --no-git-checks
+                  else
+                    pnpm -r --filter "./packages/*" publish --access public --tag "$DIST_TAG" --provenance --no-git-checks
                   fi
-                  pnpm -r --filter "./packages/*" publish --access public --tag "$DIST_TAG" --provenance --no-git-checks
 
-            - name: Push release commit, tags, and create GitHub Release
+            - name: Push release commit, tag, and create GitHub Release
               if: inputs.dry_run == false
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  PRERELEASE_FLAG: ${{ steps.dist-tag.outputs.prerelease == 'true' && '--prerelease' || '' }}
-                  LATEST_FLAG: ${{ steps.dist-tag.outputs.latest == 'true' && '--latest' || '' }}
+                  PRERELEASE_FLAG: ${{ inputs.specifier == 'prerelease' && '--prerelease' || '--latest' }}
               run: |
                   git push origin HEAD --follow-tags
                   LATEST_TAG="$(git describe --tags --abbrev=0)"
-                  if gh release view "$LATEST_TAG" >/dev/null 2>&1; then
-                    gh release upload "$LATEST_TAG" dist-packages/*.tgz --clobber
-                  else
-                    gh release create "$LATEST_TAG" dist-packages/*.tgz --generate-notes --title "$LATEST_TAG" $PRERELEASE_FLAG $LATEST_FLAG
-                  fi
+                  gh release create "$LATEST_TAG" --generate-notes --title "$LATEST_TAG" $PRERELEASE_FLAG
