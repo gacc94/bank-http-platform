@@ -1,6 +1,6 @@
 {
     "name": "@bank-http/core",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Framework-agnostic HTTP client, centralized error handling, loading state, and async resource core for banking frontends.",
     "keywords": [
         "error-handling",

@@ -1,3 +1,13 @@
+## 0.1.2 (2026-12-10)
+
+### 🚀 Features
+
+- **http-angular:** ✨ add ng-add schematic to configure provideHttpPlatform ([5ba5111](https://github.com/gacc94/bank-http-platform/commit/5ba5111))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.1 (2026-12-10)
 
 ### 🚀 Features
