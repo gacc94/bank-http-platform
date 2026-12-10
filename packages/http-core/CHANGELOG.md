@@ -1,0 +1,39 @@
+## 0.1.1 (2026-12-10)
+
+### 🚀 Features
+
+- **packages:** ✨ migrate scope to @bank-http/* and enable npmjs OIDC release ([85178cd](https://github.com/gacc94/bank-http-platform/commit/85178cd))
+- **http-core:** ✨ harden retry resilience, deadlineMs, Idempotency-Key, and ApiClient parse ([451a20f](https://github.com/gacc94/bank-http-platform/commit/451a20f))
+- **movements-app:** ✨ add React 19 Vite consumer app using @bank/http-react ([2476f84](https://github.com/gacc94/bank-http-platform/commit/2476f84))
+- **accounts-app:** ✨ add Angular 22 standalone consumer app using @bank/http-angular ([0f17555](https://github.com/gacc94/bank-http-platform/commit/0f17555))
+- **mock-api:** ✨ implement Express 5 simulated banking REST API with tests ([473cb75](https://github.com/gacc94/bank-http-platform/commit/473cb75))
+- **http-react:** ✨ implement thin React adapter with hooks, provider, tests, and README ([ba68d05](https://github.com/gacc94/bank-http-platform/commit/ba68d05))
+- **http-core:** ✨ add declarative ResourceRequest, parse mapper, and auto-unwrap ([f7f0415](https://github.com/gacc94/bank-http-platform/commit/f7f0415))
+- **http-core:** ✨ add URL key derivation, resource shorthand, and error composition helpers ([d2aaaea](https://github.com/gacc94/bank-http-platform/commit/d2aaaea))
+- **http-angular:** ✨ pass resolved key to fetcher, lock type API, and polish docs ([436a974](https://github.com/gacc94/bank-http-platform/commit/436a974))
+- **http-core:** ✨ add immutable HttpError.with() helper ([2457bb8](https://github.com/gacc94/bank-http-platform/commit/2457bb8))
+- **http-angular:** ✨ implement Angular Signals and DI adapter package ([ec6471a](https://github.com/gacc94/bank-http-platform/commit/ec6471a))
+- **http-core:** ✨ support Fetch credentials and document security boundaries ADR ([fdcc178](https://github.com/gacc94/bank-http-platform/commit/fdcc178))
+- **http-core:** ✨ implement framework-agnostic HTTP and state core ([90044fb](https://github.com/gacc94/bank-http-platform/commit/90044fb))
+
+### 🩹 Fixes
+
+- **ci:** 🐛 drop mutually exclusive --yes with --skip-publish in nx release ([e80d800](https://github.com/gacc94/bank-http-platform/commit/e80d800))
+- **http-core:** 🐛 harden URL validation, error sanitization, clear() and CSPRNG idempotency ([405d4b9](https://github.com/gacc94/bank-http-platform/commit/405d4b9))
+- **http-core:** 🐛 harden URL origin security, crypto idempotency, streams, and cache lifecycle ([385ff95](https://github.com/gacc94/bank-http-platform/commit/385ff95))
+- **http-core:** 🐛 preserve raw non-OK bodies and support all Fetch BodyInit types ([78044d9](https://github.com/gacc94/bank-http-platform/commit/78044d9))
+- **http-core:** 🐛 avoid Illegal invocation on browser FetchTransport ([daacede](https://github.com/gacc94/bank-http-platform/commit/daacede))
+- **http-core:** 🐛 reject symbol-keyed properties in resource keys ([5d96627](https://github.com/gacc94/bank-http-platform/commit/5d96627))
+- **http-core:** 🐛 preserve sparse array holes in resource key hashing ([b3f7d55](https://github.com/gacc94/bank-http-platform/commit/b3f7d55))
+- **http-core:** 🐛 validate serializable resource keys and preserve repeated query order ([d28ba59](https://github.com/gacc94/bank-http-platform/commit/d28ba59))
+- **http-core:** 🐛 tag key types against collisions and track empty loading keys ([c47e93a](https://github.com/gacc94/bank-http-platform/commit/c47e93a))
+- **http-core:** 🐛 snapshot tuple resource keys and use null-prototype header maps ([bfbb18b](https://github.com/gacc94/bank-http-platform/commit/bfbb18b))
+- **http-core:** 🐛 align overridden correlationId and use null-prototype loading map ([122a9c6](https://github.com/gacc94/bank-http-platform/commit/122a9c6))
+- **http-core:** 🐛 harden resource state, cache keys, correlationId, and callback errors ([b391ab3](https://github.com/gacc94/bank-http-platform/commit/b391ab3))
+- **http-core:** 🐛 isolate callbacks, listeners, async onError, and serialization edge cases ([f792422](https://github.com/gacc94/bank-http-platform/commit/f792422))
+- **http-core:** 🐛 add UNKNOWN_ERROR taxonomy and isolate mapper and observer errors ([a441916](https://github.com/gacc94/bank-http-platform/commit/a441916))
+- **http-core:** 🐛 fix invalidation race, sync throws, abort hook, and exports ([f9bf2e2](https://github.com/gacc94/bank-http-platform/commit/f9bf2e2))
+
+### ❤️ Thank You
+
+- Gustavo Caqui

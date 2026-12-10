@@ -1,0 +1,25 @@
+## 0.1.1 (2026-12-10)
+
+### 🚀 Features
+
+- **packages:** ✨ migrate scope to @bank-http/* and enable npmjs OIDC release ([85178cd](https://github.com/gacc94/bank-http-platform/commit/85178cd))
+- **adapters:** ✨ re-export encodePath from Angular and React adapters ([258292a](https://github.com/gacc94/bank-http-platform/commit/258292a))
+- **movements-app:** ✨ add React 19 Vite consumer app using @bank/http-react ([2476f84](https://github.com/gacc94/bank-http-platform/commit/2476f84))
+- **accounts-app:** ✨ add Angular 22 standalone consumer app using @bank/http-angular ([0f17555](https://github.com/gacc94/bank-http-platform/commit/0f17555))
+- **mock-api:** ✨ implement Express 5 simulated banking REST API with tests ([473cb75](https://github.com/gacc94/bank-http-platform/commit/473cb75))
+- **http-react:** ✨ implement thin React adapter with hooks, provider, tests, and README ([ba68d05](https://github.com/gacc94/bank-http-platform/commit/ba68d05))
+- **http-angular:** ✨ align injectResource/injectMutation and guard post-destroy callbacks ([837dcc4](https://github.com/gacc94/bank-http-platform/commit/837dcc4))
+- **http-angular:** ✨ pass resolved key to fetcher, lock type API, and polish docs ([436a974](https://github.com/gacc94/bank-http-platform/commit/436a974))
+- **http-angular:** ✨ implement Angular Signals and DI adapter package ([ec6471a](https://github.com/gacc94/bank-http-platform/commit/ec6471a))
+- **http-core:** ✨ support Fetch credentials and document security boundaries ADR ([fdcc178](https://github.com/gacc94/bank-http-platform/commit/fdcc178))
+
+### 🩹 Fixes
+
+- **ci:** 🐛 drop mutually exclusive --yes with --skip-publish in nx release ([e80d800](https://github.com/gacc94/bank-http-platform/commit/e80d800))
+- **http-core:** 🐛 harden URL validation, error sanitization, clear() and CSPRNG idempotency ([405d4b9](https://github.com/gacc94/bank-http-platform/commit/405d4b9))
+- **http-core:** 🐛 add UNKNOWN_ERROR taxonomy and isolate mapper and observer errors ([a441916](https://github.com/gacc94/bank-http-platform/commit/a441916))
+- **http-core:** 🐛 fix invalidation race, sync throws, abort hook, and exports ([f9bf2e2](https://github.com/gacc94/bank-http-platform/commit/f9bf2e2))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
