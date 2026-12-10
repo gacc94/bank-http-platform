@@ -4,13 +4,11 @@ Adaptador de [`@bank-http/core`](https://github.com/gacc94/bank-http-platform/tr
 
 ## Instalación
 
-**Angular CLI (recomendado — instala la librería y registra `provideHttpPlatform` en `app.config.ts`)**
+**Angular CLI (recomendado)**
 
 ```bash
 ng add @bank-http/angular
 ```
-
-Opciones disponibles: `--base-url`, `--timeout-ms`, `--with-retry`, `--project`.
 
 **npm**
 
