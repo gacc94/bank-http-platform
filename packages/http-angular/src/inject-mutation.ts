@@ -41,6 +41,8 @@ export interface HttpMutationRef<TVars, TData> {
 
 export interface InjectMutationOptions {
     injector?: Injector;
+    /** Explicit `DestroyRef` when supplying a custom `Injector` that does not provide one. */
+    destroyRef?: DestroyRef;
 }
 
 /**
@@ -69,7 +71,13 @@ export function injectMutation<TVars = void, TResult = unknown>(
     }
 
     const client = injectPlatformClient({ injector });
-    const destroyRef = resolveFromInjector(DestroyRef, injectMutation, injector);
+    const destroyRef = options?.destroyRef ?? resolveFromInjector(DestroyRef, injectMutation, injector);
+    if (!destroyRef) {
+        throw new Error(
+            'No DestroyRef found for injectMutation(). Pass options.destroyRef or use an Injector providing DestroyRef to prevent subscription leaks.',
+        );
+    }
+
     const config =
         typeof configOrFactory === 'function' ? runInInjectionContext(injector, configOrFactory) : configOrFactory;
 
@@ -93,7 +101,7 @@ export function injectMutation<TVars = void, TResult = unknown>(
         stateSignal.set(mutation.getSnapshot());
     });
 
-    destroyRef?.onDestroy(() => {
+    destroyRef.onDestroy(() => {
         destroyed = true;
         unsubscribe();
         mutation.reset();

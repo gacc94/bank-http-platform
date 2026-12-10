@@ -4,11 +4,14 @@ import {
     inject,
     InjectionToken,
     runInInjectionContext,
+    type Injector,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+    HTTP_PLATFORM_CLIENT,
+    createPlatformClient,
     injectMutation,
     injectResource,
     provideHttpPlatform,
@@ -321,5 +324,22 @@ describe('injectMutation', () => {
         await flushAsync();
 
         expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('throws a descriptive error when given an Injector without DestroyRef', () => {
+        const bareClient = createPlatformClient({
+            transport: { send: async () => ({ status: 200, ok: true, headers: new Headers(), data: null }) },
+        });
+        const injectorWithoutDestroyRef: Injector = {
+            get: <T>(token: unknown, notFoundValue?: T): T =>
+                (token === HTTP_PLATFORM_CLIENT ? bareClient : notFoundValue) as T,
+        };
+
+        expect(() =>
+            injectMutation(
+                { request: (amount: number) => ({ url: '/movements', body: { amount } }) },
+                { injector: injectorWithoutDestroyRef },
+            ),
+        ).toThrow(/DestroyRef/);
     });
 });

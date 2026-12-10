@@ -1,4 +1,10 @@
-import { createEnvironmentInjector, EnvironmentInjector, runInInjectionContext, signal } from '@angular/core';
+import {
+    createEnvironmentInjector,
+    EnvironmentInjector,
+    PendingTasks,
+    runInInjectionContext,
+    signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -393,6 +399,100 @@ describe('injectResource', () => {
             isSuccess: true,
             error: undefined,
             data: { ok: true },
+        });
+    });
+
+    it('does not abort or refetch when an unrelated Signal re-evaluates the request callback to an equivalent key', async () => {
+        let resolveFirst: ((res: RawResponse) => void) | undefined;
+        const capturedSignals: AbortSignal[] = [];
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>((req) => {
+            if (req.signal) {
+                capturedSignals.push(req.signal);
+            }
+            return new Promise<RawResponse>((resolve) => {
+                resolveFirst = resolve;
+            });
+        });
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+        const typeFilter = signal<'DEBIT' | 'CREDIT'>('DEBIT');
+        const unrelatedCounter = signal(0);
+        const movements = TestBed.runInInjectionContext(() =>
+            injectResource(() => {
+                unrelatedCounter();
+                return { url: '/movements', params: { type: typeFilter() } };
+            }),
+        );
+
+        TestBed.tick();
+        unrelatedCounter.set(1);
+        TestBed.tick();
+        await Promise.resolve();
+        resolveFirst?.({ status: 200, ok: true, headers: new Headers(), data: ['mov-1'] });
+        await flushAsync();
+
+        expect({
+            calls: send.mock.calls.length,
+            firstAborted: capturedSignals[0]?.aborted,
+            data: movements.data(),
+        }).toEqual({
+            calls: 1,
+            firstAborted: false,
+            data: ['mov-1'],
+        });
+    });
+
+    it('reports isLoading() as true on the initial render before effect runs for active resources and false when inactive', () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>();
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport: { send } })],
+        });
+        const active = TestBed.runInInjectionContext(() => injectResource<string[]>('/accounts'));
+        const inactive = TestBed.runInInjectionContext(() => injectResource<string[]>(() => null));
+
+        const initial = {
+            activeIsLoading: active.isLoading(),
+            inactiveIsLoading: inactive.isLoading(),
+        };
+
+        expect(initial).toEqual({
+            activeIsLoading: true,
+            inactiveIsLoading: false,
+        });
+    });
+
+    it('tracks active initial fetches with Angular PendingTasks so SSR waits for resolution', async () => {
+        let resolveFetch: ((res: RawResponse) => void) | undefined;
+        const removeTask = vi.fn<() => void>();
+        const addTask = vi.fn<() => () => void>(() => removeTask);
+        const transport: HttpTransport = {
+            send: () =>
+                new Promise<RawResponse>((resolve) => {
+                    resolveFetch = resolve;
+                }),
+        };
+        TestBed.configureTestingModule({
+            providers: [
+                { provide: PendingTasks, useValue: { add: addTask } },
+                provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport }),
+            ],
+        });
+        TestBed.runInInjectionContext(() => injectResource<string[]>('/accounts'));
+
+        TestBed.tick();
+        const removedWhileInFlight = removeTask.mock.calls.length;
+        resolveFetch?.({ status: 200, ok: true, headers: new Headers(), data: ['acc-1'] });
+        await flushAsync();
+
+        expect({
+            addCalls: addTask.mock.calls.length,
+            removedWhileInFlight,
+            removedAfterResolve: removeTask.mock.calls.length,
+        }).toEqual({
+            addCalls: 1,
+            removedWhileInFlight: 0,
+            removedAfterResolve: 1,
         });
     });
 });

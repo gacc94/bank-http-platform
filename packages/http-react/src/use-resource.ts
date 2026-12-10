@@ -1,6 +1,6 @@
 import {
     IDLE_RESOURCE_STATE,
-    isResourceRequest,
+    isInactiveResourceInput,
     type HttpError,
     type PlatformResourceFetcher,
     type PlatformResourceOptions,
@@ -105,12 +105,7 @@ export function useResource<TData, TKey extends ResourceKey = ResourceKey>(
     });
 
     const isEnabled = options.enabled ?? true;
-    const isInactive =
-        !isEnabled ||
-        keyOrRequest === null ||
-        keyOrRequest === undefined ||
-        (!customFetcher && typeof keyOrRequest === 'string' && keyOrRequest.trim().length === 0) ||
-        (!customFetcher && isResourceRequest(keyOrRequest) && keyOrRequest.url.trim().length === 0);
+    const isInactive = !isEnabled || isInactiveResourceInput(keyOrRequest, Boolean(customFetcher));
 
     // `PlatformClient.resource()` shares one cached raw network entry across
     // distinct parsers while returning a referentially stable view per hook.

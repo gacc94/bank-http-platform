@@ -150,13 +150,18 @@ export function App() {
 ### Lectura reactiva (`useResource`)
 
 ```tsx
-import { useResource } from '@bank-http/react';
+import { encodePath, useResource, type HttpErrorCode } from '@bank-http/react';
 import { useState } from 'react';
+
+const ERROR_MESSAGES: Partial<Record<HttpErrorCode, string>> = {
+    NETWORK_ERROR: 'Sin conexión. Verifica tu red e intenta nuevamente.',
+    TIMEOUT_ERROR: 'La solicitud tardó demasiado. Intenta nuevamente.',
+};
 
 export function AccountDetail({ accountId }: { accountId: string }) {
     const [typeFilter, setTypeFilter] = useState<'DEBIT' | 'CREDIT'>('DEBIT');
 
-    const account = useResource<Account>(`/accounts/${accountId}`);
+    const account = useResource<Account>(encodePath`/accounts/${accountId}`);
     const movements = useResource({ url: '/movements', params: { type: typeFilter } }, { parse: parseMovements });
 
     if (account.isLoading) return <p>Cargando...</p>;
@@ -164,7 +169,8 @@ export function AccountDetail({ accountId }: { accountId: string }) {
         return (
             <div>
                 <p>
-                    {account.error.message} (Ref: {account.error.correlationId})
+                    {ERROR_MESSAGES[account.error.code] ?? 'No pudimos cargar la información.'} (Ref:{' '}
+                    {account.error.correlationId})
                 </p>
                 <button type="button" onClick={() => void account.reload()}>
                     Reintentar

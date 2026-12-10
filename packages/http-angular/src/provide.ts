@@ -7,7 +7,7 @@ import {
 } from '@angular/core';
 import { createPlatformClient, isPlatformClient, type HttpClientConfig, type PlatformClient } from '@bank-http/core';
 
-import { applyFeaturesToConfig, bindInterceptorToInjector, type HttpPlatformFeature } from './features';
+import { applyFeaturesToConfig, type HttpPlatformFeature } from './features';
 import { HTTP_PLATFORM_CLIENT } from './tokens';
 
 export type HttpPlatformInput = HttpClientConfig | PlatformClient | (() => HttpClientConfig | PlatformClient);
@@ -20,6 +20,9 @@ export type HttpPlatformInput = HttpClientConfig | PlatformClient | (() => HttpC
  * When `provideHttpPlatform` creates the `PlatformClient` instance, it automatically
  * aborts in-flight requests and purges cached resources on `EnvironmentInjector`
  * destruction (essential for SSR and clean session teardown).
+ *
+ * Pre-constructed `PlatformClient` instances cannot be combined with `withHttp*`
+ * features so lazy routes never mutate shared client interceptors or policies.
  */
 export function provideHttpPlatform(
     input?: HttpPlatformInput,
@@ -34,28 +37,12 @@ export function provideHttpPlatform(
                 const resolved = typeof input === 'function' ? input() : (input ?? {});
 
                 if (isPlatformClient(resolved)) {
-                    const ejectors: Array<() => void> = [];
-                    for (const feature of features) {
-                        if (feature.kind !== 'interceptors') {
-                            throw new Error(
-                                `Feature "${feature.kind}" cannot be applied to a pre-constructed PlatformClient instance. Pass HttpClientConfig (or a factory returning config) instead.`,
-                            );
-                        }
-                        for (const interceptor of feature.interceptors) {
-                            ejectors.push(
-                                resolved.http.interceptors.use(bindInterceptorToInjector(interceptor, envInjector)),
-                            );
-                        }
+                    if (features.length > 0) {
+                        const featureNames = features.map((feature) => `"${feature.kind}"`).join(', ');
+                        throw new Error(
+                            `Feature(s) ${featureNames} cannot be applied to a pre-constructed PlatformClient instance because mutating a shared client would leak interceptors or policies across routes. Pass HttpClientConfig (or a factory returning config) instead.`,
+                        );
                     }
-
-                    if (ejectors.length > 0) {
-                        destroyRef.onDestroy(() => {
-                            for (const eject of ejectors) {
-                                eject();
-                            }
-                        });
-                    }
-
                     return resolved;
                 }
 

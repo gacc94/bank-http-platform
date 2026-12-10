@@ -56,14 +56,8 @@ describe('provideHttpPlatform composable features', () => {
         );
     });
 
-    it('registers and automatically ejects withHttpInterceptors on a pre-constructed PlatformClient', async () => {
-        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
-            status: 200,
-            ok: true,
-            headers: new Headers(),
-            data: { ok: true },
-        });
-        const sharedClient = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
+    it('rejects withHttpInterceptors on a pre-constructed PlatformClient to prevent cross-route mutations', () => {
+        const sharedClient = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: okTransport() });
         TestBed.configureTestingModule({
             providers: [
                 provideHttpPlatform(
@@ -74,19 +68,10 @@ describe('provideHttpPlatform composable features', () => {
                 ),
             ],
         });
-        const api = TestBed.runInInjectionContext(() => injectApiClient());
 
-        await api.get('/accounts');
-        TestBed.resetTestingModule();
-        await sharedClient.http.get('/accounts');
-
-        expect({
-            whileScoped: send.mock.calls[0]?.[0]?.headers['X-Scoped'],
-            afterDestroy: send.mock.calls[1]?.[0]?.headers['X-Scoped'],
-        }).toEqual({
-            whileScoped: 'active',
-            afterDestroy: undefined,
-        });
+        expect(() => TestBed.runInInjectionContext(() => injectApiClient())).toThrow(
+            'cannot be applied to a pre-constructed PlatformClient',
+        );
     });
 
     it('forwards base headers and credentials from HttpClientConfig cleanly', async () => {
@@ -139,6 +124,35 @@ describe('provideHttpPlatform composable features', () => {
         expect({ attempts, data: res.data }).toEqual({
             attempts: 2,
             data: { recovered: true },
+        });
+    });
+
+    it('merges withHttpRetry options with baseConfig.retry instead of discarding earlier retry fields', async () => {
+        let attempts = 0;
+        const transport: HttpTransport = {
+            send: async () => {
+                attempts += 1;
+                if (attempts <= 2) {
+                    return { status: 503, ok: false, headers: new Headers(), data: { message: 'Unavailable' } };
+                }
+                return { status: 200, ok: true, headers: new Headers(), data: { merged: true } };
+            },
+        };
+        TestBed.configureTestingModule({
+            providers: [
+                provideHttpPlatform(
+                    { baseUrl: 'http://bank.local/api', retry: { maxAttempts: 2 }, transport },
+                    withHttpRetry({ baseDelayMs: 0 }),
+                ),
+            ],
+        });
+        const api = TestBed.runInInjectionContext(() => injectApiClient());
+
+        const res = await api.get<{ merged: boolean }>('/accounts');
+
+        expect({ attempts, data: res.data }).toEqual({
+            attempts: 3,
+            data: { merged: true },
         });
     });
 

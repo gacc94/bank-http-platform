@@ -11,7 +11,7 @@ import {
 
 export type HttpPlatformFeature =
     | { readonly kind: 'interceptors'; readonly interceptors: readonly HttpInterceptor[] }
-    | { readonly kind: 'retry'; readonly retry: RetryConfig }
+    | { readonly kind: 'retry'; readonly retry: Partial<RetryConfig> }
     | { readonly kind: 'errorMapper'; readonly mapper: HttpErrorMapper }
     | { readonly kind: 'errorHandler'; readonly handler: HttpErrorHandler };
 
@@ -24,9 +24,13 @@ export function withHttpInterceptors(interceptors: readonly HttpInterceptor[]): 
     return { kind: 'interceptors', interceptors: [...interceptors] };
 }
 
-/** Configures default idempotent retry policy for transient network/gateway errors. */
-export function withHttpRetry(retry: RetryConfig): HttpPlatformFeature {
-    return { kind: 'retry', retry };
+/**
+ * Configures or overrides default idempotent retry policy for transient network/gateway errors.
+ * Merges shallowly with any `retry` options already declared on `HttpClientConfig` or earlier
+ * `withHttpRetry(...)` features instead of discarding previous fields.
+ */
+export function withHttpRetry(retry: Partial<RetryConfig>): HttpPlatformFeature {
+    return { kind: 'retry', retry: { ...retry } };
 }
 
 /**
@@ -48,10 +52,7 @@ export function withHttpErrorHandler(handler: HttpErrorHandler): HttpPlatformFea
     return { kind: 'errorHandler', handler };
 }
 
-export function bindInterceptorToInjector(
-    interceptor: HttpInterceptor,
-    envInjector: EnvironmentInjector,
-): HttpInterceptor {
+function bindInterceptorToInjector(interceptor: HttpInterceptor, envInjector: EnvironmentInjector): HttpInterceptor {
     return (request, next) => runInInjectionContext(envInjector, () => interceptor(request, next));
 }
 
@@ -60,7 +61,7 @@ export function applyFeaturesToConfig(
     features: readonly HttpPlatformFeature[],
     envInjector: EnvironmentInjector,
 ): HttpClientConfig {
-    let retry = baseConfig.retry;
+    let retry: RetryConfig | undefined = baseConfig.retry ? { ...baseConfig.retry } : undefined;
     const interceptors: HttpInterceptor[] = (baseConfig.interceptors ?? []).map((fn) =>
         bindInterceptorToInjector(fn, envInjector),
     );
@@ -85,7 +86,11 @@ export function applyFeaturesToConfig(
                 break;
             }
             case 'retry': {
-                retry = feature.retry;
+                retry = {
+                    maxAttempts: retry?.maxAttempts ?? 0,
+                    ...retry,
+                    ...feature.retry,
+                };
                 break;
             }
             case 'errorMapper': {

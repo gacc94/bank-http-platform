@@ -30,7 +30,7 @@ pnpm add @bank-http/angular
 yarn add @bank-http/angular
 ```
 
-> Requiere `@angular/core >= 20.0.0`. `@bank-http/core` se instala como dependencia y sus símbolos públicos se re-exportan desde `@bank-http/angular`.
+> Requiere `@angular/core >= 20.0.0 < 23.0.0`. `@bank-http/core` se instala como dependencia y sus símbolos públicos se re-exportan desde `@bank-http/angular`.
 
 ## Quick Start
 
@@ -52,10 +52,10 @@ export const appConfig: ApplicationConfig = {
 ### 2. Consumir endpoints con `injectApiClient()`
 
 ```ts
-import { Service } from '@angular/core';
+import { Injectable } from '@angular/core';
 import { encodePath, injectApiClient, isHttpError } from '@bank-http/angular';
 
-@Service()
+@Injectable({ providedIn: 'root' })
 export class AccountsApiService {
     private readonly api = injectApiClient();
 
@@ -182,7 +182,12 @@ export const appConfig: ApplicationConfig = {
 
 ```ts
 import { Component, input, signal } from '@angular/core';
-import { injectResource } from '@bank-http/angular';
+import { encodePath, injectResource, type HttpErrorCode } from '@bank-http/angular';
+
+const ERROR_MESSAGES: Partial<Record<HttpErrorCode, string>> = {
+    NETWORK_ERROR: 'Sin conexión. Verifica tu red e intenta nuevamente.',
+    TIMEOUT_ERROR: 'La solicitud tardó demasiado. Intenta nuevamente.',
+};
 
 @Component({
     selector: 'bank-account-detail',
@@ -190,7 +195,7 @@ import { injectResource } from '@bank-http/angular';
         @if (account.isLoading()) {
             <p>Cargando...</p>
         } @else if (account.error(); as err) {
-            <p>{{ err.message }} (Ref: {{ err.correlationId }})</p>
+            <p>{{ errorText(err.code) }} (Ref: {{ err.correlationId }})</p>
             <button type="button" (click)="account.reload()">Reintentar</button>
         } @else if (account.data(); as data) {
             <h2>{{ data.alias }}</h2>
@@ -201,11 +206,15 @@ export class AccountDetailComponent {
     readonly id = input.required<string>();
     readonly typeFilter = signal<'DEBIT' | 'CREDIT'>('DEBIT');
 
-    readonly account = injectResource<Account>(() => `/accounts/${this.id()}`);
+    readonly account = injectResource<Account>(() => encodePath`/accounts/${this.id()}`);
 
     readonly movements = injectResource(() => ({ url: '/movements', params: { type: this.typeFilter() } }), {
         parse: parseMovements,
     });
+
+    errorText(code: HttpErrorCode): string {
+        return ERROR_MESSAGES[code] ?? 'No pudimos cargar la información.';
+    }
 }
 ```
 
@@ -253,8 +262,8 @@ expect(data).toEqual([{ id: 'acc-1', alias: 'Cuenta Sueldo' }]);
 
 ## Compatibilidad
 
-| Paquete / Runtime | Versión soportada |
-| ----------------- | ----------------- |
-| `@angular/core`   | `>= 20.0.0`       |
-| `@bank-http/core` | Misma versión     |
-| Node.js           | `>= 20.0.0`       |
+| Paquete / Runtime | Versión soportada    |
+| ----------------- | -------------------- |
+| `@angular/core`   | `>= 20.0.0 < 23.0.0` |
+| `@bank-http/core` | Misma versión        |
+| Node.js           | `>= 20.0.0`          |

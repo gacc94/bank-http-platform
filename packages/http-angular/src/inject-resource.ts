@@ -4,13 +4,15 @@ import {
     effect,
     inject,
     Injector,
+    PendingTasks,
     signal,
     untracked,
     type Signal,
 } from '@angular/core';
 import {
+    hashResourceInput,
     IDLE_RESOURCE_STATE,
-    isResourceRequest,
+    isInactiveResourceInput,
     type HttpError,
     type PlatformResourceFetcher,
     type PlatformResourceOptions,
@@ -33,7 +35,11 @@ export interface HttpResourceRef<TData> {
     readonly status: Signal<ResourceStatus>;
     readonly data: Signal<TData | undefined>;
     readonly error: Signal<HttpError | undefined>;
-    /** `true` only during initial load when no previous data is available. */
+    /**
+     * `true` during initial load when no previous data is available, including
+     * the initial render frame before Angular flushes the first `effect()` for
+     * an active resource (preventing empty-state flashes).
+     */
     readonly isLoading: Signal<boolean>;
     /** `true` during both initial load and background refetches. */
     readonly isFetching: Signal<boolean>;
@@ -44,7 +50,11 @@ export interface HttpResourceRef<TData> {
 }
 
 export interface InjectResourceOptions<TData = unknown> extends PlatformResourceOptions<TData> {
-    /** Disables automatic fetching when `false` (accepts a reactive Signal-reading function). */
+    /**
+     * Disables automatic fetching when `false` (accepts a reactive Signal-reading
+     * function). While disabled, the resource resets to `IDLE_RESOURCE_STATE` so
+     * stale or unauthorized banking data is not left visible on screen.
+     */
     enabled?: boolean | (() => boolean);
     injector?: Injector;
 }
@@ -52,6 +62,10 @@ export interface InjectResourceOptions<TData = unknown> extends PlatformResource
 export type ResourceFetcherFn<TResult, TKey extends ResourceKey = ResourceKey> = PlatformResourceFetcher<TResult, TKey>;
 
 export type ResourceRequestInput = string | ResourceRequest | null | undefined;
+
+type ResolvedResourceInput<TKey extends ResourceKey> =
+    | { readonly active: false; readonly hash: null }
+    | { readonly active: true; readonly hash: string; readonly input: TKey | ResourceRequest };
 
 /**
  * Primary declarative overload aligned with Angular's `httpResource`:
@@ -71,10 +85,10 @@ export function injectResource<TData = unknown>(
  * keys). Automatically binds `AbortSignal` to `http`, snapshots `key` as a
  * single source of truth, and unwraps `HttpResponse<T>` when returned directly.
  *
- * Uses `effect()` + `untracked()` so multiple components observing the same key
- * share one cached `Resource` instance (and never abort each other's in-flight
- * requests on destroy). Because Angular executes effects during change detection,
- * initial transitions move asynchronously from `idle` to `loading`.
+ * Resolves the canonical key hash inside a memoized `computed` so unrelated
+ * Signal changes or freshly allocated equivalent request objects never trigger
+ * spurious aborts or refetches, and registers active fetches with Angular's
+ * `PendingTasks` for SSR stability.
  */
 export function injectResource<TResult, TKey extends ResourceKey = ResourceKey>(
     keyOrFn: TKey | null | undefined | (() => TKey | null | undefined),
@@ -88,6 +102,7 @@ export function injectResource<TData, TKey extends ResourceKey = ResourceKey>(
     maybeOptions?: InjectResourceOptions<TData>,
 ): HttpResourceRef<TData> {
     const customFetcher = typeof fetcherOrOptions === 'function' ? fetcherOrOptions : undefined;
+    const hasCustomFetcher = Boolean(customFetcher);
     const options: InjectResourceOptions<TData> =
         (typeof fetcherOrOptions === 'function' ? maybeOptions : fetcherOrOptions) ?? {};
 
@@ -100,36 +115,50 @@ export function injectResource<TData, TKey extends ResourceKey = ResourceKey>(
     }
 
     const client = injectPlatformClient({ injector });
+    const pendingTasks = injector.get(PendingTasks, null);
     const stateSignal = signal<ResourceState<TData>>(IDLE_RESOURCE_STATE);
     let activeResource: Resource<TData> | undefined;
 
+    // Stabilize key/request resolution by canonical hash so equivalent object
+    // allocations or unrelated Signal reads never re-run the fetch effect.
+    const resolved = computed<ResolvedResourceInput<TKey>>(
+        () => {
+            const isEnabled = typeof options.enabled === 'function' ? options.enabled() : (options.enabled ?? true);
+            if (!isEnabled) {
+                return { active: false, hash: null };
+            }
+            const rawInput = typeof keyOrRequestOrFn === 'function' ? keyOrRequestOrFn() : keyOrRequestOrFn;
+            if (isInactiveResourceInput(rawInput, hasCustomFetcher)) {
+                return { active: false, hash: null };
+            }
+            const activeInput = rawInput as TKey | ResourceRequest;
+            return {
+                active: true,
+                hash: hashResourceInput(activeInput, hasCustomFetcher),
+                input: activeInput,
+            };
+        },
+        { equal: (a, b) => a.hash === b.hash },
+    );
+
+    const isActive = computed(() => resolved().active);
+
     effect(
         (onCleanup) => {
-            const isEnabled = typeof options.enabled === 'function' ? options.enabled() : (options.enabled ?? true);
-            const resolvedInput = isEnabled
-                ? typeof keyOrRequestOrFn === 'function'
-                    ? keyOrRequestOrFn()
-                    : keyOrRequestOrFn
-                : undefined;
+            const current = resolved();
 
             // Perform subscription, state syncing, and fetch trigger inside `untracked`
             // so signal writes or core reads never create feedback loops.
             untracked(() => {
-                const isInactive =
-                    resolvedInput === null ||
-                    resolvedInput === undefined ||
-                    (!customFetcher && typeof resolvedInput === 'string' && resolvedInput.trim().length === 0) ||
-                    (!customFetcher && isResourceRequest(resolvedInput) && resolvedInput.url.trim().length === 0);
-
-                if (isInactive) {
+                if (!current.active) {
                     activeResource = undefined;
                     stateSignal.set(IDLE_RESOURCE_STATE);
                     return;
                 }
 
                 const resource = customFetcher
-                    ? (client.resource<TData, TKey>(resolvedInput as TKey, customFetcher) as Resource<TData>)
-                    : client.resource<TData>(resolvedInput as string | ResourceRequest, { parse: options.parse });
+                    ? (client.resource<TData, TKey>(current.input as TKey, customFetcher) as Resource<TData>)
+                    : client.resource<TData>(current.input as string | ResourceRequest, { parse: options.parse });
                 activeResource = resource;
                 stateSignal.set(resource.getSnapshot());
 
@@ -137,18 +166,25 @@ export function injectResource<TData, TKey extends ResourceKey = ResourceKey>(
                     stateSignal.set(resource.getSnapshot());
                 });
 
-                void resource.fetchIfIdle();
+                if (resource.getSnapshot().status === 'idle') {
+                    const done = pendingTasks?.add();
+                    void Promise.resolve(resource.fetchIfIdle()).finally(() => {
+                        done?.();
+                    });
+                }
 
                 onCleanup(() => {
                     unsubscribe();
                     if (activeResource === resource) {
                         activeResource = undefined;
                     }
-                    // Only abort an in-flight request when no other live observer
-                    // is still subscribed to the same shared cached resource key.
-                    if (!resource.hasObservers) {
-                        resource.cancel();
-                    }
+                    // Defer abort check to a microtask so synchronous observer handoffs
+                    // subscribing to the same cached key do not cancel an in-flight request.
+                    queueMicrotask(() => {
+                        if (!resource.hasObservers) {
+                            resource.cancel();
+                        }
+                    });
                 });
             });
         },
@@ -162,7 +198,10 @@ export function injectResource<TData, TKey extends ResourceKey = ResourceKey>(
         status: computed(() => readonlyState().status),
         data: computed(() => readonlyState().data),
         error: computed(() => readonlyState().error),
-        isLoading: computed(() => readonlyState().status === 'loading'),
+        isLoading: computed(() => {
+            const current = readonlyState();
+            return current.status === 'loading' || (current.status === 'idle' && isActive());
+        }),
         isFetching: computed(() => readonlyState().isFetching),
         isError: computed(() => readonlyState().status === 'error'),
         isSuccess: computed(() => readonlyState().status === 'success'),
