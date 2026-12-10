@@ -4,16 +4,16 @@ Adaptador de [`@bank-http/core`](https://github.com/gacc94/bank-http-platform/tr
 
 ## Instalación
 
-**pnpm**
-
-```bash
-pnpm add @bank-http/react
-```
-
 **npm**
 
 ```bash
 npm install @bank-http/react
+```
+
+**pnpm**
+
+```bash
+pnpm add @bank-http/react
 ```
 
 **yarn**

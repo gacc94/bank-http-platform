@@ -9,16 +9,16 @@ Para integración directa con frameworks:
 
 ## Instalación
 
-**pnpm**
-
-```bash
-pnpm add @bank-http/core
-```
-
 **npm**
 
 ```bash
 npm install @bank-http/core
+```
+
+**pnpm**
+
+```bash
+pnpm add @bank-http/core
 ```
 
 **yarn**
