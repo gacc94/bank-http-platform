@@ -1,0 +1,9 @@
+{
+    "schematics": {
+        "ng-add": {
+            "description": "Install @bank-http/angular and register provideHttpPlatform() in the Angular application.",
+            "factory": "./ng-add/index.cjs#ngAdd",
+            "schema": "./ng-add/schema.json"
+        }
+    }
+}

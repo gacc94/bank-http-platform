@@ -51,7 +51,7 @@
         "access": "public"
     },
     "scripts": {
-        "build": "tsdown",
+        "build": "tsdown && tsdown -c tsdown.schematics.config.ts",
         "lint": "oxlint .",
         "typecheck": "tsc --noEmit -p tsconfig.json",
         "test": "vitest run",
@@ -63,6 +63,8 @@
         "@bank-http/core": "workspace:*"
     },
     "devDependencies": {
+        "@angular-devkit/core": "^22.3.0",
+        "@angular-devkit/schematics": "^22.3.0",
         "@angular/compiler": "^22.3.2",
         "@angular/core": "^22.3.2",
         "@angular/platform-browser": "^22.3.2",
@@ -73,5 +75,19 @@
     },
     "engines": {
         "node": ">=20.0.0"
-    }
+    },
+    "ng-add": {
+        "save": "dependencies"
+    },
+    "nx": {
+        "targets": {
+            "test": {
+                "dependsOn": [
+                    "^build",
+                    "build"
+                ]
+            }
+        }
+    },
+    "schematics": "./dist/schematics/collection.json"
 }

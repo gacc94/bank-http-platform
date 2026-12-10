@@ -336,6 +336,12 @@ importers:
         specifier: workspace:*
         version: link:../http-core
     devDependencies:
+      '@angular-devkit/core':
+        specifier: ^22.3.0
+        version: 22.3.0(chokidar@6.0.0)
+      '@angular-devkit/schematics':
+        specifier: ^22.3.0
+        version: 22.3.0(chokidar@6.0.0)
       '@angular/compiler':
         specifier: ^22.3.2
         version: 22.3.2

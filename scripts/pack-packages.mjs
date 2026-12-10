@@ -18,6 +18,7 @@ const REQUIRED_TARBALL_ENTRIES = [
 
 const FORBIDDEN_PATTERNS = [
     /^package\/src\//,
+    /^package\/schematics\//,
     /^package\/tests\//,
     /\.test\.tsx?$/,
     /\.spec\.tsx?$/,
@@ -65,7 +66,16 @@ for (const folder of packageFolders) {
         .map((line) => line.trim())
         .filter(Boolean);
 
-    const missing = REQUIRED_TARBALL_ENTRIES.filter((required) => !entries.includes(required));
+    const requiredEntries = [...REQUIRED_TARBALL_ENTRIES];
+    if (pkgJson.schematics) {
+        requiredEntries.push(
+            'package/dist/schematics/collection.json',
+            'package/dist/schematics/ng-add/index.cjs',
+            'package/dist/schematics/ng-add/schema.json',
+        );
+    }
+
+    const missing = requiredEntries.filter((required) => !entries.includes(required));
     if (missing.length > 0) {
         throw new Error(`Tarball for ${pkgJson.name} is missing required files: ${missing.join(', ')}`);
     }

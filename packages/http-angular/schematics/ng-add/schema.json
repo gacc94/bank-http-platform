@@ -1,0 +1,30 @@
+{
+    "$schema": "http://json-schema.org/schema",
+    "$id": "BankHttpAngularNgAddSchema",
+    "title": "@bank-http/angular ng-add options",
+    "type": "object",
+    "properties": {
+        "project": {
+            "type": "string",
+            "description": "Name of the Angular application project to configure. Defaults to the workspace default application."
+        },
+        "baseUrl": {
+            "type": "string",
+            "description": "Base URL for REST API requests configured in provideHttpPlatform().",
+            "default": "http://localhost:3001/api",
+            "x-prompt": "Base URL for your REST API (e.g. https://api.example.com):"
+        },
+        "timeoutMs": {
+            "type": "number",
+            "description": "Default per-attempt request timeout in milliseconds.",
+            "default": 10000
+        },
+        "withRetry": {
+            "type": "boolean",
+            "description": "Register default exponential retry with full jitter via withHttpRetry().",
+            "default": true,
+            "x-prompt": "Enable default exponential retry with full jitter (withHttpRetry)?"
+        }
+    },
+    "required": []
+}
