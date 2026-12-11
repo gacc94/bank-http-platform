@@ -6,7 +6,7 @@ export type Listener = () => void;
  *
  * Uses a Push/Pull (External Store) model: `notify()` signals *that* state changed
  * without pushing payloads, and subscribers pull an immutable snapshot via
- * `getSnapshot()`. This contract lets any thin adapter connect to core state with
+ * `getSnapshot()`. This contract lets any framework adapter connect to core state with
  * referential stability and zero coupling to a specific UI runtime.
  */
 export class Subscribable {

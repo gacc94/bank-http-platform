@@ -69,7 +69,7 @@ export function usePlatformClient(): PlatformClient {
 
 /**
  * Resolves the underlying framework-agnostic `ApiClient` from React Context.
- * Allows teams using Zustand, Redux, TanStack Query, or plain state to adopt
+ * Allows teams using Zustand, Redux, external state libraries, or plain React state to adopt
  * standardized banking transport, interceptors, `HttpError` normalization, and
  * global loading tracking without using the optional cache layer.
  */
