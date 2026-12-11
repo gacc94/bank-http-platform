@@ -1,6 +1,6 @@
 # Arquitectura Base — Bank HTTP Platform
 
-La plataforma adopta el patrón **Headless Core + Thin Framework Adapters** (inspirado en TanStack): toda la lógica HTTP, resiliencia, manejo de errores y gestión de estado asíncrono vive en un único núcleo agnóstico (`@bank-http/core`), mientras que los adaptadores (`@bank-http/angular` y `@bank-http/react`) son capas delgadas que conectan sus primitivas reactivas al ecosistema de cada framework.
+La plataforma adopta el patrón **Headless Core + Framework Adapters**: toda la lógica HTTP, resiliencia, manejo de errores y gestión de estado asíncrono vive en un único núcleo agnóstico (`@bank-http/core`), mientras que los adaptadores (`@bank-http/angular` y `@bank-http/react`) conectan sus primitivas reactivas al ecosistema de cada framework.
 
 ## 1. Arquitectura de capas y dependencias
 
@@ -11,7 +11,7 @@ flowchart TD
         B["apps/movements-app (React + Vite)"]
     end
 
-    subgraph Adapters["Thin Framework Adapters (packages/*)"]
+    subgraph Adapters["Framework Adapters (packages/*)"]
         ANG["@bank-http/angular (Signals + DI + DestroyRef)"]
         REA["@bank-http/react (Hooks + useSyncExternalStore)"]
     end
@@ -141,9 +141,11 @@ stateDiagram-v2
 ```text
 bank-http-platform/
 ├── .github/
+│   ├── actions/setup/action.yml            # Composite action: pnpm + Node (.nvmrc) + frozen install
 │   └── workflows/
-│       ├── ci.yml                          # format:check, lint, typecheck, build, test, publint/attw, pack (.tgz)
-│       └── release.yml                     # Versionamiento SemVer y release con Nx Release
+│       ├── verify.yml                      # Workflow reutilizable: typecheck, test, build, publint/attw y auditoría de tarballs
+│       ├── ci.yml                          # Validación en PR (Nx affected) y push a main
+│       └── release.yml                     # Versionamiento SemVer (Nx Release) y publicación OIDC con Provenance a npmjs.org
 ├── docs/
 │   ├── Caso_Tecnico_Frontend_Platform_Engineering.md
 │   ├── architecture.md                     # Este documento
@@ -160,51 +162,51 @@ bank-http-platform/
 │   │   │   ├── primitives/
 │   │   │   │   └── subscribable.ts         # Primitiva Observer Push/Pull (0 imports internos)
 │   │   │   ├── utils/
-│   │   │   │   ├── url.ts                  # normalizeRoutePath, buildRequestUrl
+│   │   │   │   ├── url.ts                  # normalizeRoutePath, buildRequestUrl (WHATWG + allowedOrigins), encodePath
 │   │   │   │   └── headers.ts              # mergeHeaders, hasHeaderCaseInsensitive
 │   │   │   ├── http/
-│   │   │   │   ├── api-client.ts           # ApiClient (get, post, put, delete, config merge)
-│   │   │   │   ├── errors.ts               # HttpError, HttpErrorCode, isHttpError, ErrorNormalizer
+│   │   │   │   ├── api-client.ts           # ApiClient (get, post, put, delete, parse, Idempotency-Key, deadlineMs)
+│   │   │   │   ├── errors.ts               # HttpError, HttpErrorCode, isHttpError, sanitización y composición
 │   │   │   │   ├── interceptors.ts         # Pipeline middleware (req, next)
 │   │   │   │   ├── loading-manager.ts      # Estado de carga global y por ruta (Subscribable)
-│   │   │   │   ├── resilience.ts           # Timeout + retry seguro solo en métodos idempotentes
+│   │   │   │   ├── resilience.ts           # Timeout, Retry-After y retry idempotente con full jitter
 │   │   │   │   ├── transport.ts            # Puerto HttpTransport + FetchTransport
 │   │   │   │   └── types.ts                # Contratos públicos HTTP
 │   │   │   ├── state/
-│   │   │   │   ├── key.ts                  # Hash determinista y normalización de rutas/claves
+│   │   │   │   ├── key.ts                  # Hash determinista, isInactiveResourceInput y normalización de claves
 │   │   │   │   ├── resource.ts             # Resource<T> (máquina de estados, dedupe, cancelación)
 │   │   │   │   ├── mutation.ts             # Mutation<TVars, TData> (mutateAsync, invalidación)
-│   │   │   │   └── platform-client.ts      # PlatformClient (cache, invalidate, clear)
+│   │   │   │   └── platform-client.ts      # PlatformClient (cache, GC, vistas parse, invalidate, clear)
 │   │   │   └── index.ts                    # Superficie pública controlada
 │   │   ├── tests/
 │   │   │   ├── unit/                       # Pruebas unitarias aisladas (MockTransport)
 │   │   │   └── integration/                # Flujos completos contra MSW (msw/node)
 │   │   └── package.json
-│   ├── http-angular/                       # @bank-http/angular (peer: @angular/core >=20, dep: @bank-http/core)
+│   ├── http-angular/                       # @bank-http/angular (peer: @angular/core >=20 <23, dep: @bank-http/core)
+│   │   ├── schematics/ng-add/              # Schematic oficial `ng add @bank-http/angular`
 │   │   ├── src/
 │   │   │   ├── tokens.ts                   # HTTP_PLATFORM_CLIENT, injectPlatformClient, injectApiClient
 │   │   │   ├── features.ts                 # withHttpInterceptors, withHttpRetry, withHttpErrorMapper, withHttpErrorHandler
 │   │   │   ├── provide.ts                  # provideHttpPlatform(config | instance | factory, ...features)
-│   │   │   ├── inject-loading.ts           # injectHttpLoading (Signal<boolean> global)
-│   │   │   ├── inject-resource.ts          # injectResource -> HttpResourceRef (effect + untracked + !hasObservers)
+│   │   │   ├── inject-loading.ts           # injectHttpLoading (Signal<boolean> global con delayMs opcional)
+│   │   │   ├── inject-resource.ts          # injectResource -> HttpResourceRef (hash computed, PendingTasks SSR)
 │   │   │   ├── inject-mutation.ts          # injectMutation -> HttpMutationRef (mutate + mutateAsync + invalidates)
-│   │   │   └── index.ts                    # Barrel público v1 (10 primitivas + re-exports curados del core)
-│   │   ├── tests/unit/                     # Tests con Angular TestBed zoneless (Signals + DestroyRef)
+│   │   │   └── index.ts                    # Barrel público con re-exports curados del core
+│   │   ├── tests/unit/                     # Tests con TestBed zoneless y SchematicTestRunner
 │   │   └── package.json
-│   └── http-react/                         # @bank-http/react (peer: react, dep: @bank-http/core)
+│   └── http-react/                         # @bank-http/react (peer: react >=18, dep: @bank-http/core)
 │       ├── src/
-│       │   ├── context.tsx                 # HttpPlatformProvider + usePlatformClient
-│       │   ├── use-resource.ts             # useResource (useSyncExternalStore)
-│       │   ├── use-mutation.ts             # useMutation (mutate + mutateAsync)
-│       │   ├── use-http.ts                 # useHttpGet, useHttpPost/Put/Delete, useHttpLoading
-│       │   └── index.ts
-│       ├── tests/                          # Tests con @testing-library/react
+│       │   ├── context.ts                  # HttpPlatformProvider, usePlatformClient, useApiClient
+│       │   ├── use-loading.ts              # useHttpLoading (useSyncExternalStore)
+│       │   ├── use-resource.ts             # useResource (useSyncExternalStore + ParseHolder)
+│       │   ├── use-mutation.ts             # useMutation (mutate + mutateAsync + invalidates)
+│       │   └── index.ts                    # Barrel público simétrico con @bank-http/angular
+│       ├── tests/unit/                     # Tests con @testing-library/react
 │       └── package.json
-├── services/
-│   └── mock-api/                           # API REST simulada (cuentas y movimientos + ?delay & ?fail)
 ├── apps/
-│   ├── accounts-app/                       # Consumidor A: Cuentas (Angular standalone + Signals)
-│   └── movements-app/                      # Consumidor B: Movimientos (React + Vite)
+│   ├── mock-api/                           # API REST simulada en Express 5 (cuentas, movimientos + ?delay & ?fail)
+│   ├── accounts-app/                       # Consumidor A: Cuentas (Angular 22 standalone + Signals + Hexagonal)
+│   └── movements-app/                      # Consumidor B: Movimientos (React 19 + Vite + Hexagonal)
 ├── nx.json
 ├── pnpm-workspace.yaml
 ├── tsconfig.json

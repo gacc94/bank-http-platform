@@ -1,98 +1,65 @@
-# Requerimientos y Criterios de Aceptación
+# Requerimientos y Alcance del Caso Técnico
 
-Especificación técnica derivada de [Caso_Tecnico_Frontend_Platform_Engineering.md](./Caso_Tecnico_Frontend_Platform_Engineering.md) que define el alcance exacto, los contratos esperados y los criterios de verificación antes de iniciar la implementación.
+Especificación de requerimientos funcionales, no funcionales y entregables derivada directamente de [Caso_Tecnico_Frontend_Platform_Engineering.md](./Caso_Tecnico_Frontend_Platform_Engineering.md).
 
----
-
-## 1. Requerimientos de `@bank-http/core`
-
-### 1.1 Capa HTTP (`src/http/`)
-
-| ID          | Requerimiento                     | Criterio de aceptación                                                                                                                                                                                                                                                                                              |
-| ----------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **CORE-01** | Operaciones REST tipadas          | Soporta `get<T>`, `post<T, B>`, `put<T, B>`, `delete<T>` y `request<T, B>`, devolviendo `HttpResponse<T>` (`data`, `status`, `headers`, `durationMs`, `correlationId`).                                                                                                                                             |
-| **CORE-02** | Configuración jerárquica          | Permite defaults globales < configuración de instancia (`baseUrl`, `headers`, `timeoutMs`, `retry`, `interceptors`, `onError`, `errorMapper`) < overrides por petición (`headers`, `params`, `timeoutMs`, `signal`, `retry`, `trackLoading`).                                                                       |
-| **CORE-03** | Transporte desacoplado            | Implementa `FetchTransport` sobre `fetch` + `AbortController` detrás de la interfaz `HttpTransport`, inyectable para tests o motores alternativos.                                                                                                                                                                  |
-| **CORE-04** | Pipeline de interceptores         | Soporta interceptores tipo middleware `(req, next) => Promise<HttpResponse>` registrados en config inicial o dinámicamente con función de desuscripción.                                                                                                                                                            |
-| **CORE-05** | Manejo centralizado de errores    | Normaliza todos los fallos a `HttpError` con taxonomía explícita (`NETWORK_ERROR`, `TIMEOUT_ERROR`, `ABORTED_ERROR`, `HTTP_CLIENT_ERROR`, `HTTP_SERVER_ERROR`, `PARSE_ERROR`, `UNKNOWN_ERROR`), `status`, `details`, `correlationId`, `retryable`, type guard `isHttpError`, `errorMapper` y hook global `onError`. |
-| **CORE-06** | Resiliencia bancaria              | Soporta timeout configurable combinado con `AbortSignal` externo y retry con backoff exponencial **solo en errores transitorios y métodos idempotentes (`GET`, `PUT`, `DELETE`) por defecto** (nunca reintento ciego en `POST`).                                                                                    |
-| **CORE-07** | Estado de carga global y por ruta | `LoadingManager` (extiende `Subscribable`) lleva conteo de peticiones concurrentes (`pendingCount`, `isLoading`, `byKey`) con snapshots inmutables y opción `trackLoading: false` para llamadas silenciosas.                                                                                                        |
-
-### 1.2 Capa de Estado (`src/state/`)
-
-| ID           | Requerimiento                | Criterio de aceptación                                                                                                                                                                                                                                          |
-| ------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **STATE-01** | Primitiva reactiva agnóstica | `Subscribable` expone `subscribe(listener) => unsubscribe` sin dependencias externas; todos los snapshots son inmutables (compatibles con Angular Signals y React `useSyncExternalStore`).                                                                      |
-| **STATE-02** | `Resource<T>`                | Máquina de estados (`idle`, `loading`, `success`, `error`), `isFetching` separado para refetch sin borrar data previa, deduplicación de peticiones en vuelo y cancelación real vía `AbortController`.                                                           |
-| **STATE-03** | `Mutation<TVars, TData>`     | Gestiona estado de mutaciones (`mutateAsync`, `reset`) y dispara invalidación automática de recursos al completarse con éxito.                                                                                                                                  |
-| **STATE-04** | `PlatformClient`             | Orquesta caché por clave normalizada (hash determinista de ruta + parámetros), `invalidate(prefix)` para refrescar observadores activos, `clear()` para limpieza de sesión (logout bancario) y verificación segura `isPlatformClient` (basada en `Symbol.for`). |
+> Las decisiones de diseño interno, estructura del monorepo y detalle de los adaptadores se documentan en [architecture.md](./architecture.md) y en los [ADRs](./adr/).
 
 ---
 
-## 2. Requerimientos de los adaptadores por framework
+## 1. Requerimientos funcionales (RF)
 
-### 2.1 `@bank-http/angular`
-
-- **Dependencias**: `@bank-http/core` en `dependencies` (`workspace:*`) y `@angular/core` (`>=20.0.0`) en `peerDependencies`.
-- **Provider y features**: `provideHttpPlatform(config | instance | factory, ...features)` usando `makeEnvironmentProviders` y `useFactory`, junto con `withHttpInterceptors`, `withHttpRetry`, `withHttpErrorMapper` y `withHttpErrorHandler` (ejecutados en `runInInjectionContext`).
-- **APIs reactivas basadas en Signals (superficie v1 minimalista)**:
-    - `injectResource<T>(keyOrFn, fetcher, options?)` → `HttpResourceRef<T>`: soporta clave fija o función reactiva de Signals, cancelando peticiones previas en `effect` `onCleanup` solo cuando `!resource.hasObservers`.
-    - `injectMutation<TVars, TData>(fn, options?)` → `HttpMutationRef<TVars, TData>`: expone `data`, `error`, `isPending`, `isSuccess`, `isError`, `mutate()`, `mutateAsync()` y `reset()` con invalidación automática.
-    - `injectHttpLoading()`: retorna `Signal<boolean>` global conectado a `LoadingManager`.
-    - `injectPlatformClient()` e `injectApiClient()`: acceso de bajo nivel para `clear()` en logout o coexistencia solo-HTTP con RxJS / librerías externas.
-
-### 2.2 `@bank-http/react`
-
-- **Dependencias**: `@bank-http/core` en `dependencies` (`workspace:*`) y `react` (`>=18`) en `peerDependencies`.
-- **Provider**: `<HttpPlatformProvider client={...}>` (o configuración directa) + `usePlatformClient()`.
-- **Hooks simétricos sobre `useSyncExternalStore`**:
-    - `useHttpGet<T>(urlOrNull, options?)`
-    - `useHttpPost<T, B>`, `useHttpPut<T, B>`, `useHttpDelete<T>` (`mutate` + `mutateAsync`)
-    - `useHttpLoading(route?)`
+| ID        | Capacidad                  | Qué solicita el reto                                                                                      | Criterio de aceptación                                                                                                                                                  |
+| --------- | -------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **RF-01** | Consumo REST tipado        | Librería reutilizable con operaciones `GET`, `POST`, `PUT` y `DELETE`, respuestas tipadas y configuración | Permite configurar `baseUrl`, encabezados y parámetros por instancia o por petición, y devuelve respuestas fuertemente tipadas con trazabilidad (`correlationId`).      |
+| **RF-02** | Manejo centralizado error  | Estandarizar el manejo de fallos HTTP y de red en todos los consumidores                                  | Todo fallo (red, timeout, cancelación, `4xx`, `5xx`, parseo) se normaliza bajo un único contrato de error con soporte para mapeo de mensajes y observadores globales.   |
+| **RF-03** | Estados de carga           | Mecanismo estándar para gestionar y reflejar estados de carga en la interfaz                              | Expone estado de carga reactivo ante peticiones concurrentes (indicador global y/o por operación) y permite excluir peticiones silenciosas cuando corresponda.          |
+| **RF-04** | Consumidor A — Cuentas     | Listar cuentas, consultar detalle y visualizar estados de carga y error                                   | Aplicación independiente que consume la librería compartida sin duplicar lógica HTTP; muestra listado, detalle de cuenta, estados de carga y manejo/reintento de error. |
+| **RF-05** | Consumidor B — Movimientos | Listar movimientos, consultar detalle y registrar un movimiento simulado                                  | Aplicación independiente que consume la misma librería; permite listar movimientos, ver detalle, registrar un nuevo movimiento con validación y visualizar carga/error. |
+| **RF-06** | Servicios REST simulados   | Servicios mock y datos ficticios para respaldar ambos consumidores                                        | API REST simulada con endpoints de cuentas y movimientos (`GET`, `POST`, `PUT`, `DELETE`) y soporte para simular latencia y errores HTTP.                               |
 
 ---
 
-## 3. Requerimientos de servicios simulados y consumidores
+## 2. Requerimientos no funcionales (RNF)
 
-### 3.1 API REST simulada (`apps/mock-api`)
-
-| Método y endpoint                                     | Comportamiento                                                                                                             |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/accounts`                                   | Lista de cuentas bancarias ficticias (`id`, `alias`, `number`, `currency`, `balance`, `status`).                           |
-| `GET /api/accounts/:id`                               | Detalle completo de cuenta (`cci`, `owner`, `availableBalance`, `updatedAt`); `404` si no existe.                          |
-| `GET /api/movements`                                  | Lista de movimientos (`id`, `accountId`, `type`, `amount`, `currency`, `description`, `date`).                             |
-| `GET /api/movements/:id`                              | Detalle de un movimiento; `404` si no existe.                                                                              |
-| `POST /api/movements`                                 | Valida campos requeridos (`400` con `details` si falta dato o monto inválido) y registra el movimiento en memoria (`201`). |
-| `PUT /api/accounts/:id` / `DELETE /api/movements/:id` | Endpoints de soporte para demostrar el CRUD completo (`GET`, `POST`, `PUT`, `DELETE`).                                     |
-
-- **Simulación de resiliencia en vivo**: query params `?delay=<ms>` y `?fail=<status>` (ej. `500`, `401`) para demostrar estados de carga, timeouts y errores en la sustentación.
-
-### 3.2 Consumidores independientes
-
-- **Consumidor A — `apps/accounts-app` (Angular standalone + Signals)**:
-    - Usa `@bank-http/angular` como dependencia del workspace.
-    - Muestra barra de carga global (`injectHttpLoading()`), listado de cuentas, vista de detalle reactivo (`/accounts/:id` con `withComponentInputBinding()`), visualización clara de `HttpError` con botón de reintento y control para simular latencia/error.
-- **Consumidor B — `apps/movements-app` (React + Vite)**:
-    - Usa `@bank-http/react` como dependencia del workspace.
-    - Muestra indicador de carga global y por acción, listado de movimientos, vista de detalle, formulario de registro (`POST /api/movements`) con invalidación automática de la lista (`invalidates: ['/movements']`) y manejo visual de errores de validación/servidor.
+| ID         | Dimensión            | Requerimiento del caso                                                                          | Criterio de verificación                                                                                                                  |
+| ---------- | -------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **RNF-01** | Arquitectura         | Solución modular, desacoplada, configurable, extensible e independiente de frameworks           | El núcleo HTTP (`@bank-http/core`) no tiene dependencias de frameworks ni de UI, soporta interceptores y transporte intercambiable.       |
+| **RNF-02** | Reutilización        | Ambos consumidores integran la librería como dependencia independiente sin duplicar lógica HTTP | `apps/accounts-app` y `apps/movements-app` consumen los paquetes compilados por su punto de entrada público sin acceder a código interno. |
+| **RNF-03** | Calidad y pruebas    | Incorporar pruebas unitarias y de integración para los principales comportamientos              | Suite automatizada de pruebas unitarias (transporte en memoria) e integración (MSW) cubriendo CRUD, errores, resiliencia y consumidores.  |
+| **RNF-04** | Automatización CI/CD | Pipeline que ejecute pruebas y genere el paquete distribuible                                   | Workflows de GitHub Actions que ejecutan `typecheck`, pruebas, compilación, validación de empaquetado (`publint`/`attw`) y publicación.   |
+| **RNF-05** | Developer Experience | Facilitar instalación, configuración y adopción mediante documentación y ejemplos               | Paquetes instalables con Quick Start directo, ejemplos mínimos y documentación técnica clara para adopción rápida.                        |
+| **RNF-06** | Evolución            | Estrategia de versionamiento y compatibilidad para evolucionar sin romper consumidores          | SemVer con Conventional Commits, superficie pública encapsulada vía `"exports"` y política de deprecación documentada en ADRs.            |
 
 ---
 
-## 4. Calidad, empaquetado, CI/CD y evolución
+## 3. Trazabilidad con los entregables del caso
 
-- **Pruebas unitarias**: `ErrorNormalizer`, `LoadingManager` (concurrencia y keys), `Resilience` (timeout y retry idempotente), `Resource` (dedupe, estados y cancelación), `PlatformClient` (`invalidate` y `clear`), más tests de adaptadores (`TestBed` para Angular y `@testing-library/react` para React).
-- **Pruebas de integración**: flujos completos de `ApiClient` + `FetchTransport` + interceptores + estados de carga + errores reales contra **MSW (`msw/node`)**.
-- **Empaquetado verificable**: cada paquete genera ESM + declaraciones `.d.ts`, declara `"exports"` estrictos y `"sideEffects": false`, y pasa **`publint --strict`** + **`@arethetypeswrong/cli` (`attw --pack`)**.
-- **Pipeline CI/CD (GitHub Actions)**: ejecuta `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`, verificación de empaquetado (`publint`/`attw`) y `pnpm pack` subiendo los `.tgz` como artifacts descargables.
-- **Versionamiento y evolución**: SemVer automatizado con `nx release` (`projectsRelationship: "fixed"` + Conventional Commits validados por `commitlint` + `lefthook`), encapsulación vía `exports` y política de deprecación documentada.
+| Entregable solicitado                                             | Evidencia en el repositorio                                                                                                       |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Repositorio Git con la librería y dos consumidores funcionales    | `packages/http-core`, `packages/http-angular`, `packages/http-react`, `apps/accounts-app`, `apps/movements-app`, `apps/mock-api`. |
+| Pruebas automatizadas y pipeline CI/CD                            | Pruebas unitarias e integración en `packages/*` y `apps/*` + workflows en `.github/workflows/`.                                   |
+| Paquete distribuible y documentación de instalación e integración | Paquetes publicados en npm (`@bank-http/core`, `@bank-http/angular`, `@bank-http/react`) y guías Quick Start en cada `README.md`. |
+| README con decisiones arquitectónicas, ejecución y evolución      | [README.md](../README.md), [architecture.md](./architecture.md) y [ADRs](./adr/).                                                 |
 
 ---
 
-## 5. Fuera de alcance (explícito)
+## 4. Capacidades adicionales fuera del mínimo exigido (iniciativa propia)
 
-Para mantener el foco en la calidad técnica del reto, se descartan intencionalmente en esta fase:
+Para demostrar un estándar de **Frontend Platform Engineering** en contexto bancario, se incorporaron capacidades complementarias que no alteran ni condicionan el cumplimiento del alcance base:
 
-- Caché avanzado tipo SWR (`staleTime`, revalidación por foco de ventana, garbage collection por timers, persistencia en `localStorage`).
-- _Optimistic updates_ o paginación infinita.
-- Integración con servicios bancarios reales o flujos OAuth reales (se demuestra extensibilidad vía interceptores).
-- Schematics `ng-add` en `@bank-http/angular` (opcional solo si queda margen al cerrar todos los entregables obligatorios; de lo contrario, documentado en el roadmap de evolución).
+- **Adaptadores en dos frameworks distintos**: `@bank-http/angular` (Signals + DI) y `@bank-http/react` (Context + `useSyncExternalStore`) sobre el mismo núcleo agnóstico.
+- **Schematic `ng add @bank-http/angular`**: instalación y registro inicial automático del provider mediante Angular CLI.
+- **Endurecimiento de resiliencia y seguridad bancaria**: reintentos idempotentes con _full jitter_, soporte de `Retry-After`, `deadlineMs`, `Idempotency-Key` CSPRNG, validación WHATWG de URLs/orígenes, `encodePath` y sanitización de errores.
+- **Capa reactiva opcional**: primitivas de caché con deduplicación, cancelación, invalidación y recolección automática (`cacheGcTimeMs`), sin obligar a usarla si el consumidor prefiere solo el cliente HTTP base.
+- **Publicación automatizada en npmjs con OIDC y Provenance**: pipeline keyless con firma Sigstore en [.github/workflows/release.yml](../.github/workflows/release.yml).
+- **Arquitectura hexagonal en los consumidores**: puertos de dominio, casos de uso y repositorios HTTP desacoplados con validación `parse` en frontera.
+
+---
+
+## 5. Fuera de alcance
+
+Quedan explícitamente fuera del alcance de esta prueba técnica:
+
+- Integración con servicios bancarios reales o flujos productivos de autenticación/OAuth2.
+- Persistencia de caché en disco/`localStorage`, soporte offline o sincronización multi-pestaña.
+- _Optimistic updates_ y paginación infinita.

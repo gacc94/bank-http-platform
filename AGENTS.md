@@ -2,32 +2,29 @@
 
 Guía breve para agentes trabajando en **bank-http-platform**.
 
-## Contexto del proyecto
+## Referencias
 
-- Especificación del caso técnico: `docs/Caso_Tecnico_Frontend_Platform_Engineering.md`.
-- Arquitectura y diagramas: `docs/architecture.md` (y ADRs en `docs/adr/`).
-- Requerimientos y criterios de aceptación: `docs/requirements.md`.
-- Objetivo: construir una librería Frontend reutilizable en TypeScript (`@bank-http/core`) con adaptadores finos (`@bank-http/angular`, `@bank-http/react`) para consumo REST (`GET`, `POST`, `PUT`, `DELETE`), manejo centralizado de errores y estados de carga, integrada en dos consumidores independientes (Cuentas y Movimientos).
+- Caso técnico: `docs/Caso_Tecnico_Frontend_Platform_Engineering.md`
+- Requerimientos y alcance: `docs/requirements.md`
+- Arquitectura y ADRs: `docs/architecture.md`, `docs/adr/`
 
-## Reglas de arquitectura
+## Reglas de arquitectura y calidad
 
-- **Core 100% agnóstico de frameworks**: el núcleo HTTP nunca debe importar `@angular/*`, `react`, `react-dom` ni `vue` (validado en `oxlint.config.ts`).
-- **Adaptadores delgados**: las integraciones por framework solo conectan las primitivas reactivas del core (`subscribe` / `getSnapshot`) al modelo nativo de cada tecnología (Signals + DI en Angular, `useSyncExternalStore` en React).
-- **Cero duplicación en consumidores**: las apps consumidoras importan la librería como dependencia independiente del workspace, nunca por rutas relativas internas.
-- **Resiliencia bancaria**: errores normalizados en un contrato tipado único y reintentos automáticos únicamente en métodos idempotentes por defecto.
+- **Core agnóstico**: `@bank-http/core` no debe tener dependencias runtime ni importar frameworks de UI.
+- **Adaptadores por framework**: `@bank-http/angular` y `@bank-http/react` solo conectan las primitivas del core al ecosistema de cada framework.
+- **Superficie pública cerrada**: las apps consumidoras importan siempre desde el entry point público del paquete, nunca rutas internas.
+- **Tests unitarios (`packages/*`)**: patrón AAA con 1 `expect`/`expectTypeOf` por caso.
 
-## Convenciones del repositorio
+## Herramientas
 
-- **Package manager**: `pnpm` (`pnpm@12+`, Node 24+).
-- **TypeScript**: modo estricto, sin `any` explícito y con `import type` inline.
-- **Formato y lint**: `oxfmt` (`tabWidth: 4`, `singleQuote: true`, `semi: true`) y `oxlint`.
-- **Commits**: Conventional Commits obligatorios (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`), validados por `commitlint` + `lefthook`.
+- **Monorepo y paquetes**: `pnpm` + `Nx` (versiones en `.nvmrc` y `package.json`).
+- **Formato y lint**: `oxfmt` y `oxlint` (ver `oxfmt.config.ts` y `oxlint.config.ts`).
+- **Commits**: Conventional Commits validados con `commitlint` + `lefthook`.
 
-## Verificación antes de finalizar cambios
+## Verificación
 
 ```bash
 pnpm format:check
 pnpm lint
-pnpm typecheck
-pnpm build
+pnpm test:ci
 ```

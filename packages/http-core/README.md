@@ -192,10 +192,10 @@ const { data } = await api.get<Account[]>('/accounts');
 
 ## Compatibilidad
 
-| Requisito / Formato | Soporte                                        |
-| ------------------- | ---------------------------------------------- |
-| Node.js             | `>= 20.0.0`                                    |
-| Navegadores         | Modernos (`ES2022`), Web Workers y SSR         |
-| Módulos             | ESM (`dist/index.js`) y CJS (`dist/index.cjs`) |
-| Tipos               | `.d.ts` y `.d.cts`                             |
-| Dependencias        | Ninguna (`0`)                                  |
+| Requisito / Formato | Soporte                                |
+| ------------------- | -------------------------------------- |
+| Node.js             | `>= 20.0.0`                            |
+| Navegadores         | Modernos (`ES2022`), Web Workers y SSR |
+| Módulos             | ESM y CJS                              |
+| Tipos               | `.d.ts` y `.d.cts`                     |
+| Dependencias        | Ninguna (`0`)                          |
