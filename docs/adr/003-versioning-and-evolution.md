@@ -9,7 +9,7 @@ Una plataforma compartida entre múltiples equipos bancarios debe poder incorpor
 
 ## Decisión
 
-1. **SemVer estricto y versionado sincronizado (`fixed`):** gestionado con `nx release` (`projects: ["packages/*"]`, `projectsRelationship: "fixed"`) impulsado por **Conventional Commits** validados con `commitlint` + `lefthook`. Core y adaptadores comparten versión para eliminar matrices ambiguas de compatibilidad.
+1. **SemVer estricto y versionado sincronizado (`fixed`):** gestionado con `nx release` (`projects: ["packages/*"]`, `projectsRelationship: "fixed"`) impulsado por **Conventional Commits** validados con `commitlint` + `lefthook`, y publicado en `npmjs.org` mediante OIDC Trusted Publishing (`release.yml`). Core y adaptadores comparten versión para eliminar matrices ambiguas de compatibilidad.
 2. **Encapsulación estricta de la API pública:** cada paquete define `"exports"` explícitos y `"sideEffects": false`, validados en CI con `publint --strict` y `attw --pack`. Los módulos internos no son importables, permitiendo refactorizaciones seguras en releases `patch`/`minor`.
 3. **Evolución aditiva y política de deprecación:**
     - Nuevas capacidades entran como opciones opcionales con defaults conservadores (`minor`) o funciones extensibles (ej. `provideHttpPlatform(input, ...features)`).

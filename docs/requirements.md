@@ -39,7 +39,7 @@ Especificación de requerimientos funcionales, no funcionales y entregables deri
 | Repositorio Git con la librería y dos consumidores funcionales    | `packages/http-core`, `packages/http-angular`, `packages/http-react`, `apps/accounts-app`, `apps/movements-app`, `apps/mock-api`. |
 | Pruebas automatizadas y pipeline CI/CD                            | Pruebas unitarias e integración en `packages/*` y `apps/*` + workflows en `.github/workflows/`.                                   |
 | Paquete distribuible y documentación de instalación e integración | Paquetes publicados en npm (`@bank-http/core`, `@bank-http/angular`, `@bank-http/react`) y guías Quick Start en cada `README.md`. |
-| README con decisiones arquitectónicas, ejecución y evolución      | [README.md](../README.md), [architecture.md](./architecture.md) y [ADRs](./adr/).                                                 |
+| README con decisiones arquitectónicas, ejecución y evolución      | [README.md](../README.md), [getting-started.md](./getting-started.md), [architecture.md](./architecture.md) y [ADRs](./adr/).     |
 
 ---
 

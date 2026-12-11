@@ -148,14 +148,14 @@ bank-http-platform/
 │       └── release.yml                     # Versionamiento SemVer (Nx Release) y publicación OIDC con Provenance a npmjs.org
 ├── docs/
 │   ├── Caso_Tecnico_Frontend_Platform_Engineering.md
+│   ├── getting-started.md                  # Ejecución local y flujos de demostración
 │   ├── architecture.md                     # Este documento
 │   ├── requirements.md                     # Requerimientos funcionales, técnicos y criterios de aceptación
 │   └── adr/                                # Architecture Decision Records (ADRs)
 │       ├── 001-headless-core-and-adapters.md
 │       ├── 002-fetch-transport-and-resilience.md
 │       ├── 003-versioning-and-evolution.md
-│       ├── 004-security-boundaries-and-banking-hardening.md
-│       └── 005-angular-adapter-signals-and-di.md
+│       └── 004-security-boundaries-and-banking-hardening.md
 ├── packages/
 │   ├── http-core/                          # @bank-http/core (0 deps de UI, núcleo agnóstico)
 │   │   ├── src/
