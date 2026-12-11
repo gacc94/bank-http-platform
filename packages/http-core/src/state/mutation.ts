@@ -1,5 +1,5 @@
 import { normalizeUnknownError, type HttpError } from '../http/errors';
-import { Subscribable, type ExternalStore } from '../primitives/subscribable';
+import { Subscribable, type ExternalStore, type ListenerErrorHandler } from '../primitives/subscribable';
 
 export type MutationStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -22,6 +22,11 @@ export interface MutationCallbacks<TVars, TData> {
      * banking mutation back to `error` or masking the original `HttpError`.
      */
     onCallbackError?: (error: unknown, phase: MutationCallbackPhase, variables: TVars) => void | Promise<void>;
+    /**
+     * Optional observability hook invoked when a store subscriber listener throws
+     * during state notification.
+     */
+    onListenerError?: ListenerErrorHandler;
 }
 
 const INITIAL_STATE: MutationState<never> = Object.freeze({
@@ -48,7 +53,7 @@ export class Mutation<TVars, TData> extends Subscribable implements ExternalStor
         private readonly fn: MutationFn<TVars, TData>,
         private readonly callbacks: MutationCallbacks<TVars, TData> = {},
     ) {
-        super();
+        super({ onListenerError: callbacks.onListenerError });
     }
 
     readonly getSnapshot = (): MutationState<TData> => this.state;

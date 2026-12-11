@@ -21,6 +21,7 @@ class TestSubscribable extends Subscribable {
 
     protected override onListenerError(error: unknown): void {
         this.onListenerErrorSpy(error);
+        super.onListenerError(error);
     }
 }
 
@@ -240,5 +241,65 @@ describe('Subscribable', () => {
         store.trigger();
 
         expect(healthyListener).toHaveBeenCalledTimes(1);
+    });
+
+    it('coalesces re-entrant notify() calls into a subsequent iterative round without recursing into the active listener', () => {
+        const store = new TestSubscribable();
+        const events: string[] = [];
+        let retriggered = false;
+        store.subscribe(() => {
+            events.push('A:start');
+            if (!retriggered) {
+                retriggered = true;
+                store.trigger();
+            }
+            events.push('A:end');
+        });
+        store.subscribe(() => {
+            events.push('B');
+        });
+
+        store.trigger();
+
+        expect(events).toEqual(['A:start', 'A:end', 'B', 'A:start', 'A:end', 'B']);
+    });
+
+    it('aborts infinite re-entrant notify() loops at the safety round limit and reports a RangeError', () => {
+        const store = new TestSubscribable();
+        let shouldLoop = true;
+        let invocations = 0;
+        store.subscribe(() => {
+            invocations += 1;
+            if (shouldLoop) {
+                store.trigger();
+            }
+        });
+
+        store.trigger();
+        shouldLoop = false;
+        store.trigger();
+
+        expect({
+            invocationsAfterRecovery: invocations,
+            reportedErrorIsRangeError: store.onListenerErrorSpy.mock.calls[0]?.[0] instanceof RangeError,
+            reportedErrorsCount: store.onListenerErrorSpy.mock.calls.length,
+        }).toEqual({
+            invocationsAfterRecovery: 101,
+            reportedErrorIsRangeError: true,
+            reportedErrorsCount: 1,
+        });
+    });
+
+    it('forwards observer exceptions to the constructor onListenerError option', () => {
+        const reported = vi.fn<(error: unknown) => void>();
+        const store = new TestSubscribable({ onListenerError: reported });
+        const boom = new Error('telemetry target');
+        store.subscribe(() => {
+            throw boom;
+        });
+
+        store.trigger();
+
+        expect(reported).toHaveBeenCalledWith(boom);
     });
 });

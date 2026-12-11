@@ -1,3 +1,4 @@
+import type { ListenerErrorHandler } from '../primitives/subscribable';
 import type { QueryParams, QueryParamValue } from '../utils/url';
 import type { HttpError, HttpErrorHandler, HttpErrorMapper } from './errors';
 import type { InterceptorManager } from './interceptors';
@@ -177,6 +178,13 @@ export interface HttpClientConfig {
     errorMapper?: HttpErrorMapper;
     /** Global side-effect observer for centralized logging, telemetry, or 401 redirects. */
     onError?: HttpErrorHandler;
+    /**
+     * Optional observability callback invoked when a reactive store listener
+     * (on `LoadingManager`, `Resource`, or `Mutation`) throws an exception.
+     * Kept separate from `onError` so UI observer failures never collide with
+     * typed `HttpError` telemetry.
+     */
+    onListenerError?: ListenerErrorHandler;
     /** Optional factory for request correlation IDs (defaults to `crypto.randomUUID`). */
     correlationIdFactory?: () => string;
 }

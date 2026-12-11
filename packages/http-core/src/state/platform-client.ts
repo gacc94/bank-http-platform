@@ -2,7 +2,7 @@ import { bindAbortSignalToClient, createApiClient, unwrapResponseData } from '..
 import { HttpError, isHttpError } from '../http/errors';
 import { isValidTimerMs } from '../http/transport';
 import type { ApiClient, HttpClientConfig, ResourceRequest, UnwrapHttpResponse } from '../http/types';
-import type { ExternalStore, Listener } from '../primitives/subscribable';
+import type { ExternalStore, Listener, ListenerErrorHandler } from '../primitives/subscribable';
 import {
     deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
@@ -224,6 +224,12 @@ export interface PlatformClientOptions {
      * Set to `Infinity` or `0` to disable automatic eviction.
      */
     readonly gcTimeMs?: number;
+    /**
+     * Optional observability callback invoked when a subscriber listener throws
+     * on `http.loading` (when created by `PlatformClient`), cached resources,
+     * or mutations. Kept separate from HTTP `onError` telemetry.
+     */
+    readonly onListenerError?: ListenerErrorHandler;
 }
 
 // Branded with `Symbol.for` so `isPlatformClient()` stays safe across dual
@@ -250,15 +256,23 @@ export class PlatformClient {
     readonly [PLATFORM_CLIENT_SYMBOL] = true;
     readonly http: ApiClient;
     private readonly gcTimeMs: number;
+    private readonly onListenerError?: ListenerErrorHandler;
     private readonly resources = new Map<string, ResourceEntry>();
 
     constructor(httpOrConfig: ApiClient | HttpClientConfig = {}, options?: PlatformClientOptions) {
         if (isApiClient(httpOrConfig)) {
             this.http = httpOrConfig;
             this.gcTimeMs = options?.gcTimeMs ?? DEFAULT_CACHE_GC_TIME_MS;
+            this.onListenerError = options?.onListenerError;
         } else {
-            this.http = createApiClient(httpOrConfig);
+            const effectiveListenerError = options?.onListenerError ?? httpOrConfig.onListenerError;
+            this.http = createApiClient(
+                effectiveListenerError !== httpOrConfig.onListenerError
+                    ? { ...httpOrConfig, onListenerError: effectiveListenerError }
+                    : httpOrConfig,
+            );
             this.gcTimeMs = options?.gcTimeMs ?? httpOrConfig.cacheGcTimeMs ?? DEFAULT_CACHE_GC_TIME_MS;
+            this.onListenerError = effectiveListenerError;
         }
     }
 
@@ -440,6 +454,7 @@ export class PlatformClient {
             },
             onError: config.onError,
             onCallbackError: config.onCallbackError,
+            onListenerError: config.onListenerError ?? this.onListenerError,
         });
     }
 
@@ -490,6 +505,7 @@ export class PlatformClient {
 
     private createLifecycleHooks(hash: string) {
         return {
+            onListenerError: this.onListenerError,
             onObserverAttached: () => {
                 const entry = this.resources.get(hash);
                 if (entry) {

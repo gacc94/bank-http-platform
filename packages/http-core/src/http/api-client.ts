@@ -57,7 +57,7 @@ function generateStrictIdempotencyKey(): string {
  */
 export function createApiClient(config: HttpClientConfig = {}): ApiClient {
     const transport = config.transport ?? new FetchTransport();
-    const loading = new LoadingManager();
+    const loading = new LoadingManager({ onListenerError: config.onListenerError });
     const interceptors = new InterceptorManager(config.interceptors);
     const createCorrelationId = config.correlationIdFactory ?? defaultCorrelationId;
 

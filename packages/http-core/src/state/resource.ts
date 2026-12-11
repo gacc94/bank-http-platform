@@ -1,5 +1,5 @@
 import { isHttpError, normalizeUnknownError, type HttpError } from '../http/errors';
-import { Subscribable, type ExternalStore } from '../primitives/subscribable';
+import { Subscribable, type ExternalStore, type ListenerErrorHandler } from '../primitives/subscribable';
 
 export type ResourceStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -27,6 +27,7 @@ export const IDLE_RESOURCE_STATE: ResourceState<never> = Object.freeze({
 export interface ResourceLifecycleHooks {
     readonly onObserverAttached?: () => void;
     readonly onAllObserversDetached?: () => void;
+    readonly onListenerError?: ListenerErrorHandler;
 }
 
 /**
@@ -47,7 +48,7 @@ export class Resource<TData> extends Subscribable implements ExternalStore<Resou
     private readonly lifecycle?: ResourceLifecycleHooks;
 
     constructor(fetcher: ResourceFetcher<TData>, lifecycle?: ResourceLifecycleHooks) {
-        super();
+        super({ onListenerError: lifecycle?.onListenerError });
         this.fetcher = fetcher;
         this.lifecycle = lifecycle;
     }

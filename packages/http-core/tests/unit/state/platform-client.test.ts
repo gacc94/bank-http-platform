@@ -609,4 +609,45 @@ describe('PlatformClient resource cache & invalidation', () => {
             parseCalls: 1,
         });
     });
+
+    it('forwards throwing observer errors from loading, resources, and mutations to onListenerError', async () => {
+        const reported: unknown[] = [];
+        const loadingErr = new Error('loading listener failed');
+        const resourceErr = new Error('resource listener failed');
+        const mutationErr = new Error('mutation listener failed');
+        const client = createPlatformClient(
+            { baseUrl: 'http://bank.local/api', transport: dummyTransport },
+            { onListenerError: (error) => reported.push(error) },
+        );
+        const resource = client.resource<unknown[]>('/accounts');
+        const mutation = client.mutation({
+            request: () => ({ url: '/movements', method: 'POST' }),
+        });
+        let loadingThrew = false;
+        let resourceThrew = false;
+        let mutationThrew = false;
+        client.http.loading.subscribe(() => {
+            if (!loadingThrew) {
+                loadingThrew = true;
+                throw loadingErr;
+            }
+        });
+        resource.subscribe(() => {
+            if (!resourceThrew) {
+                resourceThrew = true;
+                throw resourceErr;
+            }
+        });
+        mutation.subscribe(() => {
+            if (!mutationThrew) {
+                mutationThrew = true;
+                throw mutationErr;
+            }
+        });
+
+        await resource.fetch();
+        await mutation.mutateAsync(undefined);
+
+        expect(reported).toEqual([resourceErr, loadingErr, mutationErr]);
+    });
 });
