@@ -5,6 +5,7 @@ import { Subscribable } from '../../../src/index';
 class TestSubscribable extends Subscribable {
     readonly onSubscribeSpy = vi.fn<() => void>();
     readonly onUnsubscribeSpy = vi.fn<() => void>();
+    readonly onListenerErrorSpy = vi.fn<(error: unknown) => void>();
 
     trigger(): void {
         this.notify();
@@ -16,6 +17,10 @@ class TestSubscribable extends Subscribable {
 
     protected override onUnsubscribe(): void {
         this.onUnsubscribeSpy();
+    }
+
+    protected override onListenerError(error: unknown): void {
+        this.onListenerErrorSpy(error);
     }
 }
 
@@ -109,5 +114,131 @@ describe('Subscribable', () => {
         unsubscribe();
 
         expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps onSubscribe and onUnsubscribe balanced when the same listener subscribes twice', () => {
+        const store = new TestSubscribable();
+        const sharedListener = vi.fn<() => void>();
+
+        const unsubFirst = store.subscribe(sharedListener);
+        const unsubSecond = store.subscribe(sharedListener);
+        store.trigger();
+        unsubFirst();
+        unsubSecond();
+
+        expect({
+            listenerCalls: sharedListener.mock.calls.length,
+            subscribedCalls: store.onSubscribeSpy.mock.calls.length,
+            unsubscribedCalls: store.onUnsubscribeSpy.mock.calls.length,
+            hasObservers: store.hasObservers,
+        }).toEqual({
+            listenerCalls: 1,
+            subscribedCalls: 1,
+            unsubscribedCalls: 1,
+            hasObservers: false,
+        });
+    });
+
+    it('keeps a duplicate listener active until every subscription handle unsubscribes', () => {
+        const store = new TestSubscribable();
+        const sharedListener = vi.fn<() => void>();
+        const unsubFirst = store.subscribe(sharedListener);
+        const unsubSecond = store.subscribe(sharedListener);
+
+        unsubFirst();
+        unsubFirst();
+        store.trigger();
+        const callsWhileSecondActive = sharedListener.mock.calls.length;
+        const observersWhileSecondActive = store.hasObservers;
+        unsubSecond();
+        store.trigger();
+
+        expect({
+            callsWhileSecondActive,
+            observersWhileSecondActive,
+            totalCallsAfterSecondUnsub: sharedListener.mock.calls.length,
+            observersAfterSecondUnsub: store.hasObservers,
+        }).toEqual({
+            callsWhileSecondActive: 1,
+            observersWhileSecondActive: true,
+            totalCallsAfterSecondUnsub: 1,
+            observersAfterSecondUnsub: false,
+        });
+    });
+
+    it('rolls back listener registration if onSubscribe throws an error', () => {
+        const store = new TestSubscribable();
+        const listener = vi.fn<() => void>();
+        store.onSubscribeSpy.mockImplementationOnce(() => {
+            throw new Error('subscribe hook failure');
+        });
+
+        let caught: unknown;
+        try {
+            store.subscribe(listener);
+        } catch (error) {
+            caught = error;
+        }
+        store.trigger();
+
+        expect({
+            message: caught instanceof Error ? caught.message : undefined,
+            hasObservers: store.hasObservers,
+            listenerCalls: listener.mock.calls.length,
+        }).toEqual({
+            message: 'subscribe hook failure',
+            hasObservers: false,
+            listenerCalls: 0,
+        });
+    });
+
+    it('skips a listener that gets unsubscribed mid-notification by an earlier listener', () => {
+        const store = new TestSubscribable();
+        const second = vi.fn<() => void>();
+        let unsubSecond: (() => void) | undefined;
+        store.subscribe(() => {
+            unsubSecond?.();
+        });
+        unsubSecond = store.subscribe(second);
+
+        store.trigger();
+
+        expect(second).toHaveBeenCalledTimes(0);
+    });
+
+    it('forwards throwing listener errors to onListenerError while still notifying sibling listeners', () => {
+        const store = new TestSubscribable();
+        const boom = new Error('broken observer');
+        const healthyListener = vi.fn<() => void>();
+        store.subscribe(() => {
+            throw boom;
+        });
+        store.subscribe(healthyListener);
+
+        store.trigger();
+
+        expect({
+            reportedError: store.onListenerErrorSpy.mock.calls[0]?.[0],
+            healthyCalls: healthyListener.mock.calls.length,
+        }).toEqual({
+            reportedError: boom,
+            healthyCalls: 1,
+        });
+    });
+
+    it('keeps sibling listeners isolated even if onListenerError itself throws', () => {
+        const store = new TestSubscribable();
+        const healthyListener = vi.fn<() => void>();
+        store.onListenerErrorSpy.mockImplementationOnce(() => {
+            throw new Error('broken error reporter');
+        });
+        store.subscribe(() => {
+            throw new Error('broken observer');
+        });
+        store.subscribe(healthyListener);
+
+        store.trigger();
+
+        expect(healthyListener).toHaveBeenCalledTimes(1);
     });
 });

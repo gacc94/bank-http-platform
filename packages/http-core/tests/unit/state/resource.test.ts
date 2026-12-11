@@ -237,4 +237,27 @@ describe('Resource', () => {
             isFetching: false,
         });
     });
+
+    it('returns a referentially stable frozen snapshot when state has not changed', async () => {
+        const resource = new Resource<string>(async () => 'acc-1');
+        const { getSnapshot } = resource;
+
+        const idleFirst = getSnapshot();
+        const idleSecond = getSnapshot();
+        await resource.fetch();
+        const loadedFirst = getSnapshot();
+        const loadedSecond = getSnapshot();
+
+        expect({
+            idleStable: Object.is(idleFirst, idleSecond),
+            loadedStable: Object.is(loadedFirst, loadedSecond),
+            changedAfterFetch: !Object.is(idleFirst, loadedFirst),
+            frozen: Object.isFrozen(loadedFirst),
+        }).toEqual({
+            idleStable: true,
+            loadedStable: true,
+            changedAfterFetch: true,
+            frozen: true,
+        });
+    });
 });

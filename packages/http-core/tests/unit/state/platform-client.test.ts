@@ -578,4 +578,35 @@ describe('PlatformClient resource cache & invalidation', () => {
             listLength: 2,
         });
     });
+
+    it('returns a referentially stable snapshot on declarative parsed views without re-running parse when unchanged', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>(async () => ({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: { id: 'acc-1', alias: 'Cuenta Sueldo', balance: 4500, iban: 'PE-001' },
+        }));
+        const parse = vi.fn<(raw: unknown) => { id: string; title: string }>(toAccountCard);
+        const client = createPlatformClient({ baseUrl: 'http://bank.local/api', transport: { send } });
+        const resource = client.resource('/accounts/acc-1', { parse });
+        const { getSnapshot } = resource;
+
+        const idleFirst = getSnapshot();
+        const idleSecond = getSnapshot();
+        await resource.fetch();
+        const loadedFirst = getSnapshot();
+        const loadedSecond = getSnapshot();
+
+        expect({
+            idleStable: Object.is(idleFirst, idleSecond),
+            loadedStable: Object.is(loadedFirst, loadedSecond),
+            frozen: Object.isFrozen(loadedFirst),
+            parseCalls: parse.mock.calls.length,
+        }).toEqual({
+            idleStable: true,
+            loadedStable: true,
+            frozen: true,
+            parseCalls: 1,
+        });
+    });
 });

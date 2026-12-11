@@ -2,7 +2,7 @@ import { bindAbortSignalToClient, createApiClient, unwrapResponseData } from '..
 import { HttpError, isHttpError } from '../http/errors';
 import { isValidTimerMs } from '../http/transport';
 import type { ApiClient, HttpClientConfig, ResourceRequest, UnwrapHttpResponse } from '../http/types';
-import type { Listener } from '../primitives/subscribable';
+import type { ExternalStore, Listener } from '../primitives/subscribable';
 import {
     deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
@@ -40,7 +40,7 @@ interface ResourceEntry {
  * mappers (e.g. `toAccountCard` vs `toAccountDetail`) to share a single cached
  * raw network request without overwriting each other's transformed data.
  */
-class ParsedResourceView<TData> {
+class ParsedResourceView<TData> implements ExternalStore<ResourceState<TData>> {
     private readonly source: Resource<RawResponseEnvelope>;
     private readonly parse?: (value: unknown) => TData;
     private lastSourceSnapshot: ResourceState<RawResponseEnvelope> | undefined;

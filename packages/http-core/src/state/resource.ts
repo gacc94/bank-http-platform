@@ -1,5 +1,5 @@
 import { isHttpError, normalizeUnknownError, type HttpError } from '../http/errors';
-import { Subscribable } from '../primitives/subscribable';
+import { Subscribable, type ExternalStore } from '../primitives/subscribable';
 
 export type ResourceStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -38,7 +38,7 @@ export interface ResourceLifecycleHooks {
  * across external subscribers; payload `data` itself is not deep-frozen
  * to avoid runtime overhead on large collections).
  */
-export class Resource<TData> extends Subscribable {
+export class Resource<TData> extends Subscribable implements ExternalStore<ResourceState<TData>> {
     private state: ResourceState<TData> = IDLE_RESOURCE_STATE;
     private fetcher: ResourceFetcher<TData>;
     private inflight: Promise<TData | undefined> | undefined;

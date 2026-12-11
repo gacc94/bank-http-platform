@@ -1,5 +1,5 @@
 // Primitives
-export { Subscribable, type Listener } from './primitives/subscribable';
+export { Subscribable, type ExternalStore, type Listener } from './primitives/subscribable';
 
 // Utils
 export { mergeHeaders } from './utils/headers';

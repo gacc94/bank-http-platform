@@ -1,5 +1,5 @@
 import { normalizeUnknownError, type HttpError } from '../http/errors';
-import { Subscribable } from '../primitives/subscribable';
+import { Subscribable, type ExternalStore } from '../primitives/subscribable';
 
 export type MutationStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -40,7 +40,7 @@ const INITIAL_STATE: MutationState<never> = Object.freeze({
  * - `mutateAsync(vars)`: returns a Promise that resolves with data or rejects
  *   with `HttpError` for imperative `async/await` flows.
  */
-export class Mutation<TVars, TData> extends Subscribable {
+export class Mutation<TVars, TData> extends Subscribable implements ExternalStore<MutationState<TData>> {
     private state: MutationState<TData> = INITIAL_STATE;
     private executionId = 0;
 

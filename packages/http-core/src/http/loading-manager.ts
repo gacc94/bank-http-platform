@@ -1,4 +1,4 @@
-import { Subscribable } from '../primitives/subscribable';
+import { Subscribable, type ExternalStore } from '../primitives/subscribable';
 
 export interface LoadingSnapshot {
     readonly isLoading: boolean;
@@ -21,7 +21,7 @@ const INITIAL_SNAPSHOT: LoadingSnapshot = Object.freeze({
  * replaced only on state changes so external store subscribers relying on
  * `Object.is` equality never re-trigger unnecessarily.
  */
-export class LoadingManager extends Subscribable {
+export class LoadingManager extends Subscribable implements ExternalStore<LoadingSnapshot> {
     private pendingCount = 0;
     private readonly keyCounts = new Map<string, number>();
     private snapshot: LoadingSnapshot = INITIAL_SNAPSHOT;

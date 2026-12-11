@@ -221,4 +221,27 @@ describe('Mutation', () => {
             error: undefined,
         });
     });
+
+    it('returns a referentially stable frozen snapshot when state has not changed', async () => {
+        const mutation = new Mutation<number, string>(async (n) => `mov-${n}`);
+        const { getSnapshot } = mutation;
+
+        const idleFirst = getSnapshot();
+        const idleSecond = getSnapshot();
+        await mutation.mutateAsync(1);
+        const settledFirst = getSnapshot();
+        const settledSecond = getSnapshot();
+
+        expect({
+            idleStable: Object.is(idleFirst, idleSecond),
+            settledStable: Object.is(settledFirst, settledSecond),
+            changedAfterMutation: !Object.is(idleFirst, settledFirst),
+            frozen: Object.isFrozen(settledFirst),
+        }).toEqual({
+            idleStable: true,
+            settledStable: true,
+            changedAfterMutation: true,
+            frozen: true,
+        });
+    });
 });
