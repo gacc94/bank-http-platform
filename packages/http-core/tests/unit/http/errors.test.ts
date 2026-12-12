@@ -1210,17 +1210,25 @@ describe('problemDetailsMapper & createProblemDetailsMapper', () => {
             message: 'Offline',
             details: { code: 'SHOULD_NOT_MAP' },
         });
+        const statusZeroNetwork = new HttpError({
+            code: 'NETWORK_ERROR',
+            status: 0,
+            message: 'Network error while communicating with service',
+            details: { code: 'SHOULD_NOT_MAP_ZERO' },
+        });
 
         const mapped = {
             prose: problemDetailsMapper(withProseCode).reason,
             existing: problemDetailsMapper(alreadyMapped).reason,
             network: problemDetailsMapper(noStatusNetwork).reason,
+            statusZero: problemDetailsMapper(statusZeroNetwork).reason,
         };
 
         expect(mapped).toEqual({
             prose: undefined,
             existing: 'EXISTING_REASON',
             network: undefined,
+            statusZero: undefined,
         });
     });
 });

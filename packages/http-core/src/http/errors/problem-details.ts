@@ -1,3 +1,4 @@
+import { isValidHttpStatus } from '../status';
 import type { HttpError, HttpErrorMapper } from './http-error';
 
 const DEFAULT_REASON_FIELDS = ['code', 'errorCode'] as const;
@@ -75,7 +76,7 @@ export function createProblemDetailsMapper(options: ProblemDetailsMapperOptions 
     const normalizeReason = options.normalizeReason;
 
     return (error: HttpError): HttpError => {
-        if (error.reason !== undefined || error.status === undefined) {
+        if (error.reason !== undefined || error.status === undefined || !isValidHttpStatus(error.status)) {
             return error;
         }
         if (typeof error.details !== 'object' || error.details === null || Array.isArray(error.details)) {
