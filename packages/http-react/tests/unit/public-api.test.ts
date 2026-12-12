@@ -2,6 +2,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import * as api from '../../src/index';
 import type {
+    HttpErrorHandler,
+    HttpErrorMapper,
     HttpErrorOutcome,
     HttpMutationCallbackPhase,
     HttpMutationResult,
@@ -30,6 +32,8 @@ interface ReactPublicTypeContract {
     resourceState: HttpResourceResult<string>['state'];
     mutationState: HttpMutationResult<number, string>['state'];
     interceptor: HttpPlatformInterceptor;
+    errorMapper: HttpErrorMapper;
+    errorHandler: HttpErrorHandler;
     responseData: HttpPlatformResponse<string>['data'];
     providerProps: HttpPlatformProviderProps;
     resourceFetcher: ResourceFetcherFn<string, readonly [string, { page: number }]>;
@@ -49,6 +53,8 @@ interface ExpectedReactPublicTypeContract {
     resourceState: HttpResourceState<string>;
     mutationState: HttpMutationState<string>;
     interceptor: (...args: never[]) => unknown;
+    errorMapper: (...args: never[]) => unknown;
+    errorHandler: (...args: never[]) => unknown;
     responseData: string;
     providerProps: HttpPlatformProviderProps;
     resourceFetcher: (...args: never[]) => unknown;

@@ -12,16 +12,19 @@ import {
 export type HttpPlatformFeature =
     | { readonly kind: 'interceptors'; readonly interceptors: readonly HttpInterceptor[] }
     | { readonly kind: 'retry'; readonly retry: Partial<RetryConfig> }
-    | { readonly kind: 'errorMapper'; readonly mapper: HttpErrorMapper }
-    | { readonly kind: 'errorHandler'; readonly handler: HttpErrorHandler };
+    | { readonly kind: 'errorMapper'; readonly mappers: readonly HttpErrorMapper[] }
+    | { readonly kind: 'errorHandler'; readonly handlers: readonly HttpErrorHandler[] };
 
 /**
- * Registers functional HTTP interceptors executed in registration order.
+ * Registers one or more functional HTTP interceptors executed in registration order.
  * Each interceptor is invoked inside Angular's `EnvironmentInjector` context,
  * so synchronous `inject(...)` calls before the first `await` work without `NG0203`.
  */
-export function withHttpInterceptors(interceptors: readonly HttpInterceptor[]): HttpPlatformFeature {
-    return { kind: 'interceptors', interceptors: [...interceptors] };
+export function withHttpInterceptors(interceptors: HttpInterceptor | readonly HttpInterceptor[]): HttpPlatformFeature {
+    return {
+        kind: 'interceptors',
+        interceptors: typeof interceptors === 'function' ? [interceptors] : [...interceptors],
+    };
 }
 
 /**
@@ -34,22 +37,30 @@ export function withHttpRetry(retry: Partial<RetryConfig>): HttpPlatformFeature 
 }
 
 /**
- * Registers a domain error mapper that transforms normalized `HttpError` instances
- * before they reach callers (executed inside Angular's `EnvironmentInjector` so
- * synchronous `inject(...)` works). Multiple mappers compose in registration order.
+ * Registers one or more domain error mappers that transform normalized `HttpError`
+ * instances left-to-right before they reach callers (each executed inside Angular's
+ * `EnvironmentInjector` so synchronous `inject(...)` works, with per-mapper error
+ * isolation). Multiple `withHttpErrorMapper(...)` calls compose in registration order.
  */
-export function withHttpErrorMapper(mapper: HttpErrorMapper): HttpPlatformFeature {
-    return { kind: 'errorMapper', mapper };
+export function withHttpErrorMapper(mappers: HttpErrorMapper | readonly HttpErrorMapper[]): HttpPlatformFeature {
+    return {
+        kind: 'errorMapper',
+        mappers: typeof mappers === 'function' ? [mappers] : [...mappers],
+    };
 }
 
 /**
- * Registers a global side-effect error observer (logging, telemetry, 401 redirect)
- * without altering the thrown `HttpError`. Invoked inside Angular's
- * `EnvironmentInjector` so synchronous `inject(...)` calls before any `await` work
- * safely; multiple handlers run concurrently with isolated error boundaries.
+ * Registers one or more global side-effect error observers (logging, telemetry,
+ * 401/403 redirects) without altering the thrown `HttpError`. Each observer runs
+ * inside Angular's `EnvironmentInjector` so synchronous `inject(...)` calls before
+ * any `await` work safely; multiple handlers run concurrently via `Promise.allSettled`
+ * with isolated error boundaries.
  */
-export function withHttpErrorHandler(handler: HttpErrorHandler): HttpPlatformFeature {
-    return { kind: 'errorHandler', handler };
+export function withHttpErrorHandler(handlers: HttpErrorHandler | readonly HttpErrorHandler[]): HttpPlatformFeature {
+    return {
+        kind: 'errorHandler',
+        handlers: typeof handlers === 'function' ? [handlers] : [...handlers],
+    };
 }
 
 function bindInterceptorToInjector(interceptor: HttpInterceptor, envInjector: EnvironmentInjector): HttpInterceptor {
@@ -99,13 +110,17 @@ export function applyFeaturesToConfig(
                 break;
             }
             case 'errorMapper': {
-                const mapper = feature.mapper;
-                mappers.push((error) => runInInjectionContext(envInjector, () => mapper(error)));
+                for (const mapper of feature.mappers) {
+                    mappers.push((error) => runInInjectionContext(envInjector, () => mapper(error)));
+                }
                 break;
             }
             case 'errorHandler': {
-                const handler = feature.handler;
-                handlers.push((error, context) => runInInjectionContext(envInjector, () => handler(error, context)));
+                for (const handler of feature.handlers) {
+                    handlers.push((error, context) =>
+                        runInInjectionContext(envInjector, () => handler(error, context)),
+                    );
+                }
                 break;
             }
         }

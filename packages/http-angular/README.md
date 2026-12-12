@@ -118,6 +118,7 @@ Los features usan prefijo `withHttp*` para convivir sin colisiones con `@angular
 import { ApplicationConfig, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import {
+    problemDetailsMapper,
     provideHttpPlatform,
     withHttpErrorHandler,
     withHttpErrorMapper,
@@ -145,15 +146,19 @@ export const appConfig: ApplicationConfig = {
                         : next(req);
                 },
             ]),
-            withHttpErrorMapper((error) =>
-                error.status === 503 ? error.with({ message: 'Servicio temporalmente no disponible.' }) : error,
-            ),
-            withHttpErrorHandler((error) => {
-                const router = inject(Router);
-                if (error.status === 401 && router.url !== '/login') {
-                    void router.navigateByUrl('/login');
-                }
-            }),
+            withHttpErrorMapper([
+                problemDetailsMapper,
+                (error) =>
+                    error.status === 503 ? error.with({ message: 'Servicio temporalmente no disponible.' }) : error,
+            ]),
+            withHttpErrorHandler([
+                (error) => {
+                    const router = inject(Router);
+                    if (error.status === 401 && router.url !== '/login') {
+                        void router.navigateByUrl('/login');
+                    }
+                },
+            ]),
         ),
     ],
 };

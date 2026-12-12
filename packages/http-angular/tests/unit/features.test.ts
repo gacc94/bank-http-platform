@@ -10,6 +10,7 @@ import {
     withHttpErrorMapper,
     withHttpInterceptors,
     withHttpRetry,
+    type HttpError,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
@@ -303,6 +304,111 @@ describe('provideHttpPlatform composable features', () => {
                 message: '[DI] Amount invalid (feature)',
             }),
             observed: ['base1:INVALID_AMOUNT', 'base2:DI:422', 'feature:[DI] Amount invalid (feature)'],
+        });
+    });
+
+    it('accepts arrays directly in withHttpErrorMapper and withHttpErrorHandler with DI context and per-item isolation', async () => {
+        const PREFIX_TOKEN = new InjectionToken<string>('PREFIX_TOKEN');
+        const mapperBug = new Error('second mapper exploded');
+        const observed: Array<{ tag: string; reason?: string; mapperError?: unknown }> = [];
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 422,
+                ok: false,
+                headers: new Headers(),
+                data: { code: 'INSUFFICIENT_FUNDS', message: 'Raw' },
+            }),
+        };
+        TestBed.configureTestingModule({
+            providers: [
+                { provide: PREFIX_TOKEN, useValue: 'BCP' },
+                provideHttpPlatform(
+                    { baseUrl: 'http://bank.local/api', transport },
+                    withHttpErrorMapper([
+                        (err) => {
+                            const body = err.details as { code?: string } | undefined;
+                            return body?.code ? err.with({ reason: body.code }) : err;
+                        },
+                        () => {
+                            throw mapperBug;
+                        },
+                        (err) => err.with({ message: `[${inject(PREFIX_TOKEN)}] ${err.reason}` }),
+                    ]),
+                    withHttpErrorHandler([
+                        () => {
+                            throw new Error('broken first handler');
+                        },
+                        (err, ctx) => {
+                            observed.push({
+                                tag: `h2:${inject(PREFIX_TOKEN)}`,
+                                reason: err.reason,
+                                mapperError: ctx?.mapperError,
+                            });
+                        },
+                        (err, ctx) => {
+                            observed.push({
+                                tag: 'h3',
+                                reason: err.reason,
+                                mapperError: ctx?.mapperError,
+                            });
+                        },
+                    ]),
+                ),
+            ],
+        });
+        const api = TestBed.runInInjectionContext(() => injectApiClient());
+
+        const error = await api.post('/transfers', { amount: 500 }).catch((err: unknown) => err);
+        await Promise.resolve();
+
+        expect({ error, observed }).toEqual({
+            error: expect.objectContaining({
+                status: 422,
+                reason: 'INSUFFICIENT_FUNDS',
+                message: '[BCP] INSUFFICIENT_FUNDS',
+            }),
+            observed: [
+                { tag: 'h2:BCP', reason: 'INSUFFICIENT_FUNDS', mapperError: mapperBug },
+                { tag: 'h3', reason: 'INSUFFICIENT_FUNDS', mapperError: mapperBug },
+            ],
+        });
+    });
+
+    it('defensively snapshots feature arrays and accepts a single interceptor in withHttpInterceptors', async () => {
+        const transport = okTransport();
+        const mappersInput = [(err: HttpError) => err];
+        const mapperFeature = withHttpErrorMapper(mappersInput);
+        mappersInput.push((err: HttpError) => err.with({ message: 'mutated' }));
+
+        const handlersInput = [() => {}];
+        const handlerFeature = withHttpErrorHandler(handlersInput);
+        handlersInput.push(() => {});
+
+        TestBed.configureTestingModule({
+            providers: [
+                provideHttpPlatform(
+                    { baseUrl: 'http://bank.local/api', transport },
+                    withHttpInterceptors((req, next) =>
+                        next({ ...req, headers: { ...req.headers, 'X-Single': 'yes' } }),
+                    ),
+                    mapperFeature,
+                    withHttpErrorMapper([]),
+                    handlerFeature,
+                ),
+            ],
+        });
+        const api = TestBed.runInInjectionContext(() => injectApiClient());
+
+        await api.get('/accounts');
+
+        expect({
+            sentHeaders: (transport.send as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.headers,
+            mapperSnapshotsLength: mapperFeature.kind === 'errorMapper' ? mapperFeature.mappers.length : 0,
+            handlerSnapshotsLength: handlerFeature.kind === 'errorHandler' ? handlerFeature.handlers.length : 0,
+        }).toEqual({
+            sentHeaders: expect.objectContaining({ 'X-Single': 'yes' }),
+            mapperSnapshotsLength: 1,
+            handlerSnapshotsLength: 1,
         });
     });
 });

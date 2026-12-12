@@ -37,6 +37,8 @@ export {
     type HttpClientConfig,
     type HttpErrorCode,
     type HttpErrorContext,
+    type HttpErrorHandler,
+    type HttpErrorMapper,
     type HttpErrorOutcome,
     type HttpInterceptor as HttpPlatformInterceptor,
     type HttpMethod,

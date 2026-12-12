@@ -2,6 +2,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import * as api from '../../src/index';
 import type {
+    HttpErrorHandler,
+    HttpErrorMapper,
     HttpErrorOutcome,
     HttpMutationCallbackPhase,
     HttpMutationRef,
@@ -31,6 +33,8 @@ interface AngularPublicTypeContract {
     resourceStateSignal: HttpResourceRef<string>['state'];
     mutationStateSignal: HttpMutationRef<number, string>['state'];
     interceptor: HttpPlatformInterceptor;
+    errorMapper: HttpErrorMapper;
+    errorHandler: HttpErrorHandler;
     responseData: HttpPlatformResponse<string>['data'];
     featureKind: HttpPlatformFeature['kind'];
     platformInput: HttpPlatformInput;
@@ -51,6 +55,8 @@ interface ExpectedAngularPublicTypeContract {
     resourceStateSignal: () => HttpResourceState<string>;
     mutationStateSignal: () => HttpMutationState<string>;
     interceptor: (...args: never[]) => unknown;
+    errorMapper: (...args: never[]) => unknown;
+    errorHandler: (...args: never[]) => unknown;
     responseData: string;
     featureKind: 'interceptors' | 'retry' | 'errorMapper' | 'errorHandler';
     platformInput: HttpPlatformInput;
