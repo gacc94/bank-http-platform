@@ -3,7 +3,7 @@ import { encodePath, injectApiClient } from '@bank-http/angular';
 
 import type { Account, AccountFilter } from '../../../domain/models/account.model';
 import { AccountsRepository } from '../../../domain/ports/accounts.repository';
-import { parseAccount, parseAccounts } from '../mappers/account.mapper';
+import { accountSchema, accountsSchema } from '../mappers/account.mapper';
 
 /**
  * Driven HTTP adapter implementing the `AccountsRepository` domain port using
@@ -21,7 +21,7 @@ export class HttpAccountsRepository extends AccountsRepository {
                 currency: filter?.currency,
             },
             signal,
-            parse: parseAccounts,
+            parse: accountsSchema,
         });
         return data;
     }
@@ -29,17 +29,13 @@ export class HttpAccountsRepository extends AccountsRepository {
     override async findById(id: string, signal?: AbortSignal): Promise<Account> {
         const { data } = await this.http.get(encodePath`/accounts/${id}`, {
             signal,
-            parse: parseAccount,
+            parse: accountSchema,
         });
         return data;
     }
 
     override async updateAlias(id: string, alias: string): Promise<Account> {
-        const { data } = await this.http.put<Account, { alias: string }>(
-            encodePath`/accounts/${id}`,
-            { alias },
-            { parse: parseAccount },
-        );
+        const { data } = await this.http.put(encodePath`/accounts/${id}`, { alias }, { parse: accountSchema });
         return data;
     }
 

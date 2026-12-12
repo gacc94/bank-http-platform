@@ -25,7 +25,7 @@ export function createMovementsPlatformClient(
         ...DEFAULT_MOVEMENTS_HTTP_CONFIG,
         ...overrides,
         interceptors: [createSimulationInterceptor(simulation), ...(overrides.interceptors ?? [])],
-        errorMapper: overrides.errorMapper ?? bankingErrorMapper,
-        onError: overrides.onError ?? createTelemetryErrorHandler(simulation),
+        errorMapper: overrides.errorMapper ?? [bankingErrorMapper],
+        onError: overrides.onError ?? [createTelemetryErrorHandler(simulation)],
     });
 }

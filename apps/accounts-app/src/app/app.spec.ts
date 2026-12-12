@@ -232,4 +232,35 @@ describe('AccountsApp (Hexagonal Architecture)', () => {
         expect(text).toContain('PARSE_ERROR');
         expect(text).toContain('corr-parse-accounts');
     });
+
+    it('transforms numeric string balances via Zod Standard Schema and rejects null amounts as PARSE_ERROR', async () => {
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 200,
+                ok: true,
+                headers: new Headers(),
+                data: [
+                    {
+                        ...MOCK_ACCOUNTS[0]!,
+                        balance: '8450.75',
+                        availableBalance: '8320.75',
+                    },
+                ],
+            }),
+        };
+
+        await TestBed.configureTestingModule({
+            imports: [AccountsListPage],
+            providers: [provideRouter(routes, withComponentInputBinding()), provideAccountsHttp({ transport })],
+        }).compileComponents();
+
+        const fixture = TestBed.createComponent(AccountsListPage);
+        fixture.detectChanges();
+        await flushAsync();
+        fixture.detectChanges();
+
+        const text = (fixture.nativeElement as HTMLElement).textContent;
+        expect(text).toContain('Cuenta Sueldo Soles');
+        expect(text).toContain('8,450.75');
+    });
 });

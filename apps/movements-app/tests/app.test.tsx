@@ -220,4 +220,44 @@ describe('MovementsApp (Hexagonal Architecture)', () => {
             expect(screen.getAllByText(/corr-parse-mov/).length).toBeGreaterThanOrEqual(1);
         });
     });
+
+    it('rejects null monetary amounts via Zod Standard Schema instead of coercing null to zero', async () => {
+        const transport: HttpTransport = {
+            send: async (req): Promise<RawResponse> => {
+                const pathname = new URL(req.url).pathname;
+                if (pathname.endsWith('/accounts')) {
+                    return { status: 200, ok: true, headers: new Headers(), data: MOCK_ACCOUNTS };
+                }
+                return {
+                    status: 200,
+                    ok: true,
+                    headers: new Headers(),
+                    data: [
+                        {
+                            id: 'mov-bad-1',
+                            accountId: 'acc-101',
+                            type: 'DEBIT',
+                            amount: null,
+                            currency: 'PEN',
+                            description: 'Monto nulo inválido',
+                            date: '2026-12-08T10:00:00.000Z',
+                        },
+                    ],
+                };
+            },
+        };
+
+        const simulation = new SimulationStore();
+        const client = createMovementsPlatformClient(simulation, {
+            transport,
+            correlationIdFactory: () => 'corr-null-amount',
+        });
+
+        render(<App client={client} simulation={simulation} />);
+
+        await waitFor(() => {
+            expect(screen.getAllByText(/PARSE_ERROR/i).length).toBeGreaterThanOrEqual(1);
+            expect(screen.getAllByText(/corr-null-amount/).length).toBeGreaterThanOrEqual(1);
+        });
+    });
 });

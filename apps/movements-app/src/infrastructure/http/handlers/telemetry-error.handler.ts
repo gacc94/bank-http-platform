@@ -1,4 +1,4 @@
-import type { HttpError } from '@bank-http/react';
+import type { HttpError, HttpErrorHandler } from '@bank-http/react';
 
 import type { SimulationStore } from '../../../presentation/state/simulation.store';
 
@@ -6,8 +6,8 @@ import type { SimulationStore } from '../../../presentation/state/simulation.sto
  * Global side-effect error observer recording non-validation HTTP errors for
  * the top telemetry banner without altering the thrown `HttpError`.
  */
-export function createTelemetryErrorHandler(simulation: SimulationStore): (error: HttpError) => void {
-    return (error) => {
+export function createTelemetryErrorHandler(simulation: SimulationStore): HttpErrorHandler {
+    return (error: HttpError) => {
         if (error.status === 400) {
             return;
         }
