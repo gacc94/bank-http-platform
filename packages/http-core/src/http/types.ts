@@ -3,6 +3,7 @@ import type { QueryParams, QueryParamValue } from '../utils/url';
 import type { HttpError, HttpErrorHandler, HttpErrorMapper } from './errors';
 import type { InterceptorManager } from './interceptors';
 import type { ReadonlyLoadingState } from './loading-manager';
+import type { ResponseParser, StandardSchemaV1 } from './parser';
 
 export type { QueryParams, QueryParamValue };
 
@@ -119,11 +120,14 @@ export interface RequestOptions<TBody = unknown, TData = unknown> {
      */
     retry?: Partial<RetryConfig> | false;
     /**
-     * Optional runtime validator/adapter (e.g. Zod/Valibot or DTO mapper) applied to
-     * `response.data`. Any thrown error is normalized to non-retryable `PARSE_ERROR`
+     * Optional synchronous response validator/mapper applied to `response.data`.
+     * Accepts either a Standard Schema v1 instance (Zod 3.24+ / v4, Valibot v1+,
+     * ArkType v2+, Effect via `Schema.standardSchemaV1(schema)`) or a plain
+     * function `(raw: unknown) => TData`. Any validation issue or thrown error
+     * is normalized to non-retryable `PARSE_ERROR` with `outcome: 'succeeded'`,
      * preserving HTTP `status` and `correlationId`.
      */
-    parse?: (raw: unknown) => TData;
+    parse?: ResponseParser<TData>;
     /**
      * Optional key used by `LoadingManager` to track granular loading state.
      * Defaults to the normalized request path (e.g. `/accounts`) so consumers do
@@ -202,13 +206,32 @@ export interface ApiClient {
     request<TData, TBody = unknown>(
         method: HttpMethod,
         path: string,
+        options: Omit<RequestOptions<TBody, TData>, 'parse'> & { parse: StandardSchemaV1<unknown, TData> },
+    ): Promise<HttpResponse<TData>>;
+    request<TData, TBody = unknown>(
+        method: HttpMethod,
+        path: string,
         options?: RequestOptions<TBody, TData>,
+    ): Promise<HttpResponse<TData>>;
+    get<TData>(
+        path: string,
+        options: Omit<RequestOptions<never, TData>, 'body' | 'parse'> & { parse: StandardSchemaV1<unknown, TData> },
     ): Promise<HttpResponse<TData>>;
     get<TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>): Promise<HttpResponse<TData>>;
     post<TData, TBody = unknown>(
         path: string,
+        body: TBody | undefined,
+        options: Omit<RequestOptions<TBody, TData>, 'body' | 'parse'> & { parse: StandardSchemaV1<unknown, TData> },
+    ): Promise<HttpResponse<TData>>;
+    post<TData, TBody = unknown>(
+        path: string,
         body?: TBody,
         options?: Omit<RequestOptions<TBody, TData>, 'body'>,
+    ): Promise<HttpResponse<TData>>;
+    put<TData, TBody = unknown>(
+        path: string,
+        body: TBody | undefined,
+        options: Omit<RequestOptions<TBody, TData>, 'body' | 'parse'> & { parse: StandardSchemaV1<unknown, TData> },
     ): Promise<HttpResponse<TData>>;
     put<TData, TBody = unknown>(
         path: string,
@@ -217,8 +240,17 @@ export interface ApiClient {
     ): Promise<HttpResponse<TData>>;
     patch<TData, TBody = unknown>(
         path: string,
+        body: TBody | undefined,
+        options: Omit<RequestOptions<TBody, TData>, 'body' | 'parse'> & { parse: StandardSchemaV1<unknown, TData> },
+    ): Promise<HttpResponse<TData>>;
+    patch<TData, TBody = unknown>(
+        path: string,
         body?: TBody,
         options?: Omit<RequestOptions<TBody, TData>, 'body'>,
+    ): Promise<HttpResponse<TData>>;
+    delete<TData>(
+        path: string,
+        options: Omit<RequestOptions<never, TData>, 'body' | 'parse'> & { parse: StandardSchemaV1<unknown, TData> },
     ): Promise<HttpResponse<TData>>;
     delete<TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>): Promise<HttpResponse<TData>>;
     readonly loading: ReadonlyLoadingState;

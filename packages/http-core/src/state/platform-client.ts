@@ -1,5 +1,6 @@
 import { bindAbortSignalToClient, createApiClient, isApiClient, unwrapResponseData } from '../http/api-client';
 import { createParseError, extractServerRequestId } from '../http/errors';
+import { executeResponseParser, type ResponseParser, type StandardSchemaV1 } from '../http/parser';
 import type { ApiClient, HttpClientConfig, UnwrapHttpResponse } from '../http/types';
 import type { ListenerErrorHandler } from '../primitives/subscribable';
 import { isValidTimerMs } from '../utils/timers';
@@ -25,7 +26,7 @@ interface ResourceEntry {
     readonly resource: Resource<unknown>;
     readonly isEnvelope: boolean;
     defaultView?: Resource<unknown>;
-    readonly parsedViews?: WeakMap<(value: unknown) => unknown, Resource<unknown>>;
+    readonly parsedViews?: WeakMap<object, Resource<unknown>>;
     gcTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -34,16 +35,18 @@ interface ResourceEntry {
  */
 export interface PlatformResourceOptions<TData = unknown> {
     /**
-     * Optional mapper or schema validator (e.g. a pure DTO mapper or a schema
-     * `.parse` function) applied per observer over the shared raw response payload.
-     * Failures are normalized to `HttpError` with `code: 'PARSE_ERROR'` preserving
-     * response `status` and `correlationId`.
+     * Optional synchronous mapper or Standard Schema v1 validator (Zod 3.24+ /
+     * v4, Valibot v1+, ArkType v2+, Effect via `Schema.standardSchemaV1(schema)`)
+     * applied per observer over the shared raw response payload. Failures are
+     * normalized to `HttpError` with `code: 'PARSE_ERROR'` and
+     * `outcome: 'succeeded'`, preserving response `status` and `correlationId`.
      *
      * Tip: when calling `PlatformClient.resource()` directly, pass a stable
-     * module-level function reference so the memoized view is reused across calls
-     * (framework adapters like `@bank-http/react` stabilize inline functions automatically).
+     * module-level function or schema reference so the memoized view is reused
+     * across calls (framework adapters like `@bank-http/react` stabilize inline
+     * parsers automatically).
      */
-    readonly parse?: (value: unknown) => TData;
+    readonly parse?: ResponseParser<TData>;
 }
 
 /**
@@ -77,7 +80,7 @@ export interface PlatformRequestMutationConfig<TVars, TData> extends PlatformMut
     NoInfer<UnwrapHttpResponse<TData>>
 > {
     readonly request: (variables: TVars) => ResourceRequest;
-    readonly parse?: (value: unknown) => TData;
+    readonly parse?: ResponseParser<TData>;
     readonly mutationFn?: never;
 }
 
@@ -164,6 +167,12 @@ export class PlatformClient {
      * key, shares raw fetches across distinct parsers, manages `AbortSignal`
      * cancellation, and unwraps `response.data`.
      */
+    resource<TData = unknown>(
+        request: string | ResourceRequest,
+        options: Omit<PlatformResourceOptions<TData>, 'parse'> & {
+            readonly parse: StandardSchemaV1<unknown, TData>;
+        },
+    ): Resource<TData>;
     resource<TData = unknown>(
         request: string | ResourceRequest,
         options?: PlatformResourceOptions<TData>,
@@ -285,7 +294,7 @@ export class PlatformClient {
                 return entry.defaultView as Resource<TData>;
             }
 
-            const parserKey = parse as (value: unknown) => unknown;
+            const parserKey: object = parse;
             let view = entry.parsedViews?.get(parserKey);
             if (!view) {
                 view = new ParsedResourceView<TData>(rawResource, parse) as unknown as Resource<unknown>;
@@ -302,6 +311,14 @@ export class PlatformClient {
      * (defaulting to `POST`, with optional `parse` mapper) or via an imperative
      * `mutationFn` (which automatically unwraps `HttpResponse<T>` when returned).
      */
+    mutation<TVars = void, TData = unknown>(
+        config: Omit<PlatformRequestMutationConfig<TVars, TData>, 'parse'> & {
+            readonly parse: StandardSchemaV1<unknown, TData>;
+        },
+    ): Mutation<TVars, UnwrapHttpResponse<TData>>;
+    mutation<TVars = void, TResult = unknown>(
+        config: PlatformMutationConfig<TVars, TResult>,
+    ): Mutation<TVars, UnwrapHttpResponse<TResult>>;
     mutation<TVars = void, TResult = unknown>(
         config: PlatformMutationConfig<TVars, TResult>,
     ): Mutation<TVars, UnwrapHttpResponse<TResult>> {
@@ -319,7 +336,7 @@ export class PlatformClient {
                           this.http,
                           requestWithDefaultMethod,
                           undefined,
-                          config.parse as ((value: unknown) => TData) | undefined,
+                          config.parse as ResponseParser<TData> | undefined,
                       );
                   }
                 : async (variables: TVars): Promise<TData> => {
@@ -451,7 +468,7 @@ async function executeResourceRequest<TData>(
     http: ApiClient,
     request: ResourceRequest,
     signal: AbortSignal | undefined,
-    parse?: (value: unknown) => TData,
+    parse?: ResponseParser<TData>,
 ): Promise<TData> {
     const response = await http.request<unknown>(request.method ?? 'GET', request.url, {
         params: request.params,
@@ -471,7 +488,7 @@ async function executeResourceRequest<TData>(
     }
 
     try {
-        return parse(response.data);
+        return executeResponseParser(parse, response.data);
     } catch (error) {
         throw createParseError(error, {
             status: response.status,

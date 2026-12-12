@@ -16,6 +16,7 @@ import {
 } from './errors';
 import { InterceptorManager, runInterceptorPipeline } from './interceptors';
 import { LoadingManager } from './loading-manager';
+import { executeResponseParser } from './parser';
 import { executeWithRetry, isIdempotentMethod, withUnknownOutcomeSafety } from './resilience';
 import { FetchTransport, isReadableStreamBody } from './transport';
 import type {
@@ -271,7 +272,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
 
             if (options.parse) {
                 try {
-                    const parsedData = options.parse(response.data);
+                    const parsedData = executeResponseParser(options.parse, response.data);
                     return {
                         ...response,
                         data: parsedData,

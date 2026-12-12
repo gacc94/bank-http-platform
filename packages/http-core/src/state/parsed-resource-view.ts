@@ -1,4 +1,5 @@
 import { createParseError } from '../http/errors';
+import { executeResponseParser, type ResponseParser } from '../http/parser';
 import type { ExternalStore, Listener } from '../primitives/subscribable';
 import { IDLE_RESOURCE_STATE, type Resource, type ResourceState } from './resource';
 
@@ -13,16 +14,17 @@ export interface RawResponseEnvelope {
  * Lightweight observer-side view over a shared raw `Resource<RawResponseEnvelope>`.
  *
  * Allows multiple consumers requesting the same URL with different `parse`
- * mappers (e.g. `toAccountCard` vs `toAccountDetail`) to share a single cached
- * raw network request without overwriting each other's transformed data.
+ * mappers or Standard Schemas (e.g. `toAccountCard` vs `AccountDetailSchema`)
+ * to share a single cached raw network request without overwriting each other's
+ * transformed data.
  */
 export class ParsedResourceView<TData> implements ExternalStore<ResourceState<TData>> {
     private readonly source: Resource<RawResponseEnvelope>;
-    private readonly parse?: (value: unknown) => TData;
+    private readonly parse?: ResponseParser<TData>;
     private lastSourceSnapshot: ResourceState<RawResponseEnvelope> | undefined;
     private cachedSnapshot: ResourceState<TData> = IDLE_RESOURCE_STATE;
 
-    constructor(source: Resource<RawResponseEnvelope>, parse?: (value: unknown) => TData) {
+    constructor(source: Resource<RawResponseEnvelope>, parse?: ResponseParser<TData>) {
         this.source = source;
         this.parse = parse;
     }
@@ -61,7 +63,7 @@ export class ParsedResourceView<TData> implements ExternalStore<ResourceState<TD
         }
 
         try {
-            const parsed = this.parse(sourceSnap.data.data);
+            const parsed = executeResponseParser(this.parse, sourceSnap.data.data);
             this.cachedSnapshot = Object.freeze({
                 status: sourceSnap.status,
                 data: parsed,

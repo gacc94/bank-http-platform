@@ -75,6 +75,23 @@ await api.delete<void>(encodePath`/movements/${movementId}`);
 
 Los cuerpos `FormData`, `Blob`, `File`, `URLSearchParams`, `ArrayBuffer`, `TypedArray` y `ReadableStream` se envían sin serializar a JSON.
 
+### Validación de respuestas (`parse` + Standard Schema v1)
+
+La opción `parse` en `api.get/post/...`, `client.resource()` y `client.mutation()` acepta tanto funciones síncronas `(raw: unknown) => T` como cualquier esquema compatible con **Standard Schema v1** sin agregar dependencias runtime al core:
+
+- **Directo**: **Zod** (`3.24+` / `v4`), **Valibot** (`v1+`) y **ArkType** (`v2+`).
+- **Con adaptador de la propia librería**: **Effect Schema** mediante `Schema.standardSchemaV1(schema)`.
+
+```ts
+// Con Zod / Valibot / ArkType (inferencia automática de TData)
+const { data: accounts } = await api.get('/accounts', { parse: AccountsSchema });
+
+// Con una función pura (sin librería de schemas)
+const { data: account } = await api.get('/accounts/1', { parse: toAccount });
+```
+
+> `parse` es estrictamente síncrono en toda la librería: un schema que devuelva una `Promise` o reporte `issues` se normaliza a `HttpError` con `code: 'PARSE_ERROR'`, `outcome: 'succeeded'` y mensaje genérico (`'Invalid response format'`), manteniendo el detalle en `error.cause` (excluido de `toJSON()`).
+
 ### 3. Manejo de errores (`HttpError`)
 
 Todos los errores se normalizan a `HttpError` (`code`, `status`, `message`, `details`, `correlationId`, `retryable`):
