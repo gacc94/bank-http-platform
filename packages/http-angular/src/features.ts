@@ -46,7 +46,7 @@ export function withHttpErrorMapper(mapper: HttpErrorMapper): HttpPlatformFeatur
  * Registers a global side-effect error observer (logging, telemetry, 401 redirect)
  * without altering the thrown `HttpError`. Invoked inside Angular's
  * `EnvironmentInjector` so synchronous `inject(...)` calls before any `await` work
- * safely; multiple handlers run sequentially with isolated error boundaries.
+ * safely; multiple handlers run concurrently with isolated error boundaries.
  */
 export function withHttpErrorHandler(handler: HttpErrorHandler): HttpPlatformFeature {
     return { kind: 'errorHandler', handler };
@@ -69,12 +69,17 @@ export function applyFeaturesToConfig(
     const handlers: HttpErrorHandler[] = [];
 
     if (baseConfig.errorMapper) {
-        const baseMapper = baseConfig.errorMapper;
-        mappers.push((error) => runInInjectionContext(envInjector, () => baseMapper(error)));
+        const baseMappers =
+            typeof baseConfig.errorMapper === 'function' ? [baseConfig.errorMapper] : baseConfig.errorMapper;
+        for (const baseMapper of baseMappers) {
+            mappers.push((error) => runInInjectionContext(envInjector, () => baseMapper(error)));
+        }
     }
     if (baseConfig.onError) {
-        const baseHandler = baseConfig.onError;
-        handlers.push((error, context) => runInInjectionContext(envInjector, () => baseHandler(error, context)));
+        const baseHandlers = typeof baseConfig.onError === 'function' ? [baseConfig.onError] : baseConfig.onError;
+        for (const baseHandler of baseHandlers) {
+            handlers.push((error, context) => runInInjectionContext(envInjector, () => baseHandler(error, context)));
+        }
     }
 
     for (const feature of features) {

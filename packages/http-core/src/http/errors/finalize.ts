@@ -1,7 +1,7 @@
 import { withUnknownOutcomeSafety } from '../resilience';
 import type { HttpMethod } from '../types';
 import { normalizeUnknownError } from './classify';
-import { runErrorMapperIsolated } from './compose';
+import { composeErrorMappers, runErrorMapperIsolated } from './compose';
 import { HttpError, type HttpErrorMapper, type HttpErrorOutcome } from './http-error';
 
 export interface ErrorPipelineContext {
@@ -15,7 +15,7 @@ export interface ErrorPipelineContext {
     readonly responseStatus?: number;
     /** Server request/trace ID captured from the last completed transport response, if any. */
     readonly serverRequestId?: string;
-    readonly errorMapper?: HttpErrorMapper;
+    readonly errorMapper?: HttpErrorMapper | readonly HttpErrorMapper[];
 }
 
 /**
@@ -107,8 +107,14 @@ export function finalizeError(error: unknown, ctx: ErrorPipelineContext): Finali
 
     let mapperError: unknown;
     let mapped = safeNormalized;
-    if (ctx.errorMapper) {
-        mapped = runErrorMapperIsolated(ctx.errorMapper, safeNormalized, ctx.correlationId, (thrown) => {
+    const resolvedMapper =
+        typeof ctx.errorMapper === 'function'
+            ? ctx.errorMapper
+            : ctx.errorMapper
+              ? composeErrorMappers(ctx.errorMapper)
+              : undefined;
+    if (resolvedMapper) {
+        mapped = runErrorMapperIsolated(resolvedMapper, safeNormalized, ctx.correlationId, (thrown) => {
             if (mapperError === undefined) {
                 mapperError = thrown;
             }

@@ -1030,4 +1030,37 @@ describe('finalizeError', () => {
             server500Reason: 'ALREADY_COMMITTED',
         });
     });
+
+    it('accepts an errorMapper array directly in ErrorPipelineContext with left-to-right isolated execution', () => {
+        const boom = new Error('second mapper failed');
+        const input = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            outcome: 'rejected',
+            message: 'Raw',
+        });
+
+        const result = finalizeError(input, {
+            method: 'POST',
+            headers: {},
+            dispatched: true,
+            errorMapper: [
+                (err) => err.with({ reason: 'INSUFFICIENT_FUNDS' }),
+                () => {
+                    throw boom;
+                },
+                (err) => err.with({ message: `Mapped: ${err.reason}` }),
+            ],
+        });
+
+        expect({
+            reason: result.error.reason,
+            message: result.error.message,
+            mapperError: result.mapperError,
+        }).toEqual({
+            reason: 'INSUFFICIENT_FUNDS',
+            message: 'Mapped: INSUFFICIENT_FUNDS',
+            mapperError: boom,
+        });
+    });
 });

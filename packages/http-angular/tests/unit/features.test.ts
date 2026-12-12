@@ -253,4 +253,56 @@ describe('provideHttpPlatform composable features', () => {
             },
         ]);
     });
+
+    it('supports errorMapper and onError arrays on baseConfig alongside withHttpErrorMapper and withHttpErrorHandler', async () => {
+        const TAG_TOKEN = new InjectionToken<string>('TAG_TOKEN');
+        const observed: string[] = [];
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 422,
+                ok: false,
+                headers: new Headers(),
+                data: { message: 'Amount invalid' },
+            }),
+        };
+        TestBed.configureTestingModule({
+            providers: [
+                { provide: TAG_TOKEN, useValue: 'DI' },
+                provideHttpPlatform(
+                    {
+                        baseUrl: 'http://bank.local/api',
+                        transport,
+                        errorMapper: [
+                            (err) => err.with({ reason: 'INVALID_AMOUNT' }),
+                            (err) => err.with({ message: `[${inject(TAG_TOKEN)}] ${err.message}` }),
+                        ],
+                        onError: [
+                            (err) => {
+                                observed.push(`base1:${err.reason}`);
+                            },
+                            (err) => {
+                                observed.push(`base2:${inject(TAG_TOKEN)}:${err.status}`);
+                            },
+                        ],
+                    },
+                    withHttpErrorMapper((err) => err.with({ message: `${err.message} (feature)` })),
+                    withHttpErrorHandler((err) => {
+                        observed.push(`feature:${err.message}`);
+                    }),
+                ),
+            ],
+        });
+        const api = TestBed.runInInjectionContext(() => injectApiClient());
+
+        const error = await api.post('/movements', { amount: -1 }).catch((err: unknown) => err);
+        await Promise.resolve();
+
+        expect({ error, observed }).toEqual({
+            error: expect.objectContaining({
+                reason: 'INVALID_AMOUNT',
+                message: '[DI] Amount invalid (feature)',
+            }),
+            observed: ['base1:INVALID_AMOUNT', 'base2:DI:422', 'feature:[DI] Amount invalid (feature)'],
+        });
+    });
 });

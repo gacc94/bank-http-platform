@@ -4,6 +4,8 @@ import { getHeaderCaseInsensitive, hasHeaderCaseInsensitive, mergeHeaders } from
 import { isValidTimerMs } from '../utils/timers';
 import { assertValidAllowedOrigins, buildRequestUrl, normalizeRoutePath, sanitizeUrlForTelemetry } from '../utils/url';
 import {
+    composeErrorHandlers,
+    composeErrorMappers,
     createHttpStatusError,
     createParseError,
     createRequestError,
@@ -67,6 +69,18 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
     const readonlyLoading = loading.asReadonly();
     const interceptors = new InterceptorManager(config.interceptors);
     const createCorrelationId = config.correlationIdFactory ?? defaultCorrelationId;
+    const resolvedErrorMapper =
+        typeof config.errorMapper === 'function'
+            ? config.errorMapper
+            : config.errorMapper
+              ? composeErrorMappers(config.errorMapper)
+              : undefined;
+    const resolvedOnError =
+        typeof config.onError === 'function'
+            ? config.onError
+            : config.onError
+              ? composeErrorHandlers(config.onError)
+              : undefined;
 
     async function request<TData, TBody = unknown>(
         method: HttpMethod,
@@ -287,7 +301,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 dispatched,
                 responseStatus: lastResponseStatus,
                 serverRequestId: lastServerRequestId,
-                errorMapper: config.errorMapper,
+                errorMapper: resolvedErrorMapper,
             });
             // Harmless cancellations (pre-dispatch aborts or idempotent GET/PUT/DELETE
             // cancellations on unmount/route change) are normal control flow and are
@@ -297,7 +311,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             // Invoked without awaiting async observers so a slow/offline remote logger
             // never blocks error propagation or leaves global loading stuck active.
             const silentAbort = wasAborted && (finalError.outcome === 'not_sent' || isIdempotentMethod(lastMethod));
-            if (!silentAbort && config.onError) {
+            if (!silentAbort && resolvedOnError) {
                 const errorContext = {
                     method: lastMethod,
                     url: sanitizeUrlForTelemetry(lastUrl),
@@ -305,7 +319,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                     ...(mapperError !== undefined ? { mapperError } : {}),
                 };
                 try {
-                    const result = config.onError(finalError, errorContext);
+                    const result = resolvedOnError(finalError, errorContext);
                     if (result && typeof (result as PromiseLike<void>).then === 'function') {
                         void Promise.resolve(result).catch(() => {
                             // Isolate async telemetry rejections without unhandled rejections.

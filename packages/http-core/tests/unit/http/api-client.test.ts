@@ -1413,4 +1413,57 @@ describe('createApiClient', () => {
             retryable: false,
         });
     });
+
+    it('accepts errorMapper and onError arrays directly, executing mappers left-to-right with isolation and observers concurrently', async () => {
+        const mapperCrash = new Error('middle mapper failed');
+        const observed: Array<{ handler: string; reason?: string; mapperError?: unknown }> = [];
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 422,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { code: 'DAILY_LIMIT_EXCEEDED', message: 'Limit reached' },
+                }),
+            },
+            errorMapper: [
+                (err) => {
+                    const body = err.details as { code?: string } | undefined;
+                    return body?.code ? err.with({ reason: body.code }) : err;
+                },
+                () => {
+                    throw mapperCrash;
+                },
+                (err) => err.with({ message: `Friendly: ${err.reason}` }),
+            ],
+            onError: [
+                () => {
+                    throw new Error('broken first observer');
+                },
+                (err, ctx) => {
+                    observed.push({ handler: 'second', reason: err.reason, mapperError: ctx?.mapperError });
+                },
+                (err, ctx) => {
+                    observed.push({ handler: 'third', reason: err.reason, mapperError: ctx?.mapperError });
+                },
+            ],
+        });
+
+        const error = await client.post('/transfers', { amount: 50_000 }).catch((err: unknown) => err);
+        await Promise.resolve();
+
+        expect({ error, observed }).toEqual({
+            error: expect.objectContaining({
+                code: 'HTTP_CLIENT_ERROR',
+                status: 422,
+                reason: 'DAILY_LIMIT_EXCEEDED',
+                message: 'Friendly: DAILY_LIMIT_EXCEEDED',
+            }),
+            observed: [
+                { handler: 'second', reason: 'DAILY_LIMIT_EXCEEDED', mapperError: mapperCrash },
+                { handler: 'third', reason: 'DAILY_LIMIT_EXCEEDED', mapperError: mapperCrash },
+            ],
+        });
+    });
 });

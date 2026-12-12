@@ -171,17 +171,22 @@ export interface HttpClientConfig {
      */
     exposeServerMessages?: boolean;
     /**
-     * Hook to translate normalized `HttpError` instances into domain-specific
-     * banking error messages or structures before they reach consumers.
+     * Hook(s) to translate normalized `HttpError` instances into domain-specific
+     * banking error messages or `reason` codes before they reach consumers.
+     * Accepts a single mapper or an ordered list executed left-to-right; each
+     * mapper runs in an isolated boundary so a throwing mapper is skipped without
+     * losing earlier mappings (and is reported via `context.mapperError` on `onError`).
      */
-    errorMapper?: HttpErrorMapper;
+    errorMapper?: HttpErrorMapper | readonly HttpErrorMapper[];
     /**
-     * Global side-effect observer for centralized logging, telemetry, or 401 redirects.
-     * Harmless cancellations (pre-dispatch aborts or idempotent `GET`/`PUT`/`DELETE`
-     * aborts) are suppressed; in-flight aborts of non-idempotent writes (`POST`/`PATCH`)
-     * ARE reported so banking telemetry can trace abandoned mutations.
+     * Global side-effect observer(s) for centralized logging, telemetry, or 401
+     * redirects. Accepts a single handler or a list executed concurrently via
+     * `Promise.allSettled` with isolated error boundaries. Harmless cancellations
+     * (pre-dispatch aborts or idempotent `GET`/`PUT`/`DELETE` aborts) are suppressed;
+     * in-flight aborts of non-idempotent writes (`POST`/`PATCH`) ARE reported so
+     * banking telemetry can trace abandoned mutations.
      */
-    onError?: HttpErrorHandler;
+    onError?: HttpErrorHandler | readonly HttpErrorHandler[];
     /**
      * Optional observability callback invoked when a reactive store listener
      * (on `LoadingManager`, `Resource`, or `Mutation`) throws an exception.
