@@ -97,10 +97,33 @@ Para excluir una petición del indicador global, pasa `{ trackLoading: false }`.
 
 ## Configuración avanzada
 
-Crea el cliente con `createPlatformClient(...)` para configurar interceptores, reintentos, `errorMapper` u `onError`:
+Crea el cliente con `createPlatformClient(...)` (o pasa `config={...}` directo a `<HttpPlatformProvider>`) para configurar interceptores, reintentos, una o varias funciones en `errorMapper` y uno o varios observadores en `onError`:
 
 ```tsx
-import { HttpPlatformProvider, createPlatformClient } from '@bank-http/react';
+import {
+    HttpPlatformProvider,
+    createPlatformClient,
+    problemDetailsMapper,
+    type HttpErrorHandler,
+    type HttpErrorMapper,
+    type HttpPlatformInterceptor,
+} from '@bank-http/react';
+
+const authInterceptor: HttpPlatformInterceptor = (req, next) => {
+    const token = authStore.getToken();
+    return token ? next({ ...req, headers: { ...req.headers, Authorization: `Bearer ${token}` } }) : next(req);
+};
+
+const serviceUnavailableMapper: HttpErrorMapper = (error) =>
+    error.status === 503 ? error.with({ message: 'Servicio temporalmente no disponible.' }) : error;
+
+const authRedirectHandler: HttpErrorHandler = (error) => {
+    if (error.status === 401) window.location.assign('/login');
+};
+
+const telemetryHandler: HttpErrorHandler = (error, ctx) => {
+    telemetry.captureException(error, { url: ctx?.url, reason: error.reason });
+};
 
 const client = createPlatformClient({
     baseUrl: 'http://localhost:3001/api',
@@ -108,17 +131,9 @@ const client = createPlatformClient({
     deadlineMs: 20_000,
     headers: { 'X-Channel': 'web' },
     retry: { maxAttempts: 2, baseDelayMs: 300 },
-    interceptors: [
-        (req, next) => {
-            const token = authStore.getToken();
-            return token ? next({ ...req, headers: { ...req.headers, Authorization: `Bearer ${token}` } }) : next(req);
-        },
-    ],
-    errorMapper: (error) =>
-        error.status === 503 ? error.with({ message: 'Servicio temporalmente no disponible.' }) : error,
-    onError: (error) => {
-        if (error.status === 401) window.location.assign('/login');
-    },
+    interceptors: [authInterceptor],
+    errorMapper: [problemDetailsMapper, serviceUnavailableMapper],
+    onError: [authRedirectHandler, telemetryHandler],
 });
 
 export function App() {

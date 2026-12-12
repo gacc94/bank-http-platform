@@ -5,9 +5,14 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     HttpPlatformProvider,
     createPlatformClient,
+    problemDetailsMapper,
+    safe,
     useApiClient,
     usePlatformClient,
     type ApiClient,
+    type HttpErrorHandler,
+    type HttpErrorMapper,
+    type HttpPlatformInterceptor,
     type HttpTransport,
     type NormalizedRequest,
     type PlatformClient,
@@ -22,6 +27,24 @@ const okTransport = (data: unknown = { ok: true }): HttpTransport => ({
         data,
     }),
 });
+
+const insufficientFundsMapper: HttpErrorMapper = (error) =>
+    error.reason === 'INSUFFICIENT_FUNDS'
+        ? error.with({ message: 'Fondos insuficientes para completar la transferencia.' })
+        : error;
+
+const brokenHandler: HttpErrorHandler = () => {
+    throw new Error('broken observer');
+};
+
+const channelInterceptor: HttpPlatformInterceptor = (req, next) =>
+    next({ ...req, headers: { ...req.headers, 'X-Channel': 'react-web' } });
+
+const traceInterceptor: HttpPlatformInterceptor = (req, next) =>
+    next({ ...req, headers: { ...req.headers, 'X-App': 'movements' } });
+
+const unavailableMapper: HttpErrorMapper = (error) =>
+    error.status === 503 ? error.with({ message: 'Servicio en mantenimiento.' }) : error;
 
 describe('HttpPlatformProvider, usePlatformClient & useApiClient', () => {
     it.each<[string, () => unknown]>([
@@ -150,6 +173,137 @@ describe('HttpPlatformProvider, usePlatformClient & useApiClient', () => {
         }).toEqual({
             providerCount: 2,
             distinctInstances: true,
+        });
+    });
+
+    it('runs multiple interceptors, isolated errorMappers, and concurrent onError handlers via provider config', async () => {
+        const trace: string[] = [];
+        const mapperBug = new Error('second mapper exploded');
+        const observed: Array<{ reason?: string; message: string; mapperError?: unknown }> = [];
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 422,
+                ok: false,
+                headers: new Headers(),
+                data: {
+                    type: 'https://bank.local/errors/insufficient-funds',
+                    title: 'Unprocessable Entity',
+                    status: 422,
+                    detail: 'Saldo insuficiente en la cuenta.',
+                    code: 'INSUFFICIENT_FUNDS',
+                },
+            }),
+        };
+        const outerInterceptor: HttpPlatformInterceptor = async (req, next) => {
+            trace.push('outer:before');
+            try {
+                return await next(req);
+            } catch (error) {
+                trace.push('outer:catch');
+                throw error;
+            }
+        };
+        const innerInterceptor: HttpPlatformInterceptor = async (req, next) => {
+            trace.push('inner:before');
+            try {
+                return await next(req);
+            } catch (error) {
+                trace.push('inner:catch');
+                throw error;
+            }
+        };
+        const brokenMapper: HttpErrorMapper = () => {
+            throw mapperBug;
+        };
+        const telemetryHandler: HttpErrorHandler = (error, ctx) => {
+            observed.push({ reason: error.reason, message: error.message, mapperError: ctx?.mapperError });
+        };
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <HttpPlatformProvider
+                config={{
+                    baseUrl: 'http://bank.local/api',
+                    transport,
+                    interceptors: [outerInterceptor, innerInterceptor],
+                    errorMapper: [problemDetailsMapper, brokenMapper, insufficientFundsMapper],
+                    onError: [brokenHandler, telemetryHandler],
+                }}
+            >
+                {children}
+            </HttpPlatformProvider>
+        );
+        const { result } = renderHook(() => useApiClient(), { wrapper });
+
+        const { error } = await safe(result.current.post('/transfers', { amount: 500 }));
+        await Promise.resolve();
+
+        expect({
+            trace,
+            reason: error?.reason,
+            outcome: error?.outcome,
+            message: error?.message,
+            observed,
+        }).toEqual({
+            trace: ['outer:before', 'inner:before', 'inner:catch', 'outer:catch'],
+            reason: 'INSUFFICIENT_FUNDS',
+            outcome: 'rejected',
+            message: 'Fondos insuficientes para completar la transferencia.',
+            observed: [
+                {
+                    reason: 'INSUFFICIENT_FUNDS',
+                    message: 'Fondos insuficientes para completar la transferencia.',
+                    mapperError: mapperBug,
+                },
+            ],
+        });
+    });
+
+    it('supports multiple interceptors, errorMappers, and onError handlers via pre-constructed createPlatformClient', async () => {
+        const sentHeaders: Record<string, string>[] = [];
+        const observed: string[] = [];
+        const transport: HttpTransport = {
+            send: async (req) => {
+                sentHeaders.push(req.headers);
+                return {
+                    status: 503,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { title: 'Service Unavailable', status: 503, code: 'CORE_MAINTENANCE' },
+                };
+            },
+        };
+        const firstHandler: HttpErrorHandler = (error) => {
+            observed.push(`first:${error.reason}`);
+        };
+        const secondHandler: HttpErrorHandler = (error) => {
+            observed.push(`second:${error.message}`);
+        };
+        const client = createPlatformClient({
+            baseUrl: 'http://bank.local/api',
+            transport,
+            interceptors: [channelInterceptor, traceInterceptor],
+            errorMapper: [problemDetailsMapper, unavailableMapper],
+            onError: [firstHandler, secondHandler],
+        });
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <HttpPlatformProvider client={client}>{children}</HttpPlatformProvider>
+        );
+        const { result } = renderHook(() => useApiClient(), { wrapper });
+
+        const { error } = await safe(result.current.get('/accounts'));
+        await Promise.resolve();
+
+        expect({
+            channel: sentHeaders[0]?.['X-Channel'],
+            app: sentHeaders[0]?.['X-App'],
+            reason: error?.reason,
+            message: error?.message,
+            observed,
+        }).toEqual({
+            channel: 'react-web',
+            app: 'movements',
+            reason: 'CORE_MAINTENANCE',
+            message: 'Servicio en mantenimiento.',
+            observed: ['first:CORE_MAINTENANCE', 'second:Servicio en mantenimiento.'],
         });
     });
 });
