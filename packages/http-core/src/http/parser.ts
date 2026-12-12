@@ -99,17 +99,23 @@ export type ResponseParser<TData = unknown> = StandardSchemaV1<unknown, TData> |
 
 /**
  * Error thrown internally when a Standard Schema v1 validation returns
- * `{ issues }`. Preserves raw `issues` for debugging on `HttpError.cause`
- * without copying potentially sensitive issue messages or paths into
- * user-facing `HttpError.message` or `HttpError.reason`.
+ * `{ issues }`. Preserves raw `issues` as a **non-enumerable** property on
+ * `HttpError.cause` (matching `HttpError.details`) so loggers or telemetry SDKs
+ * walking the `cause` chain never accidentally serialize sensitive issue
+ * messages or field values (such as Zod enum dumps).
  */
 export class StandardSchemaValidationError extends Error {
-    readonly issues: readonly StandardSchemaV1.Issue[];
+    declare readonly issues: readonly StandardSchemaV1.Issue[];
 
     constructor(issues: readonly StandardSchemaV1.Issue[]) {
         super('Standard Schema validation failed');
         this.name = 'StandardSchemaValidationError';
-        this.issues = issues;
+        Object.defineProperty(this, 'issues', {
+            value: issues,
+            enumerable: false,
+            writable: false,
+            configurable: true,
+        });
     }
 }
 
@@ -140,6 +146,15 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     );
 }
 
+function rejectAsyncParseResult(result: PromiseLike<unknown>): never {
+    try {
+        result.then(undefined, () => {});
+    } catch {
+        // Ignore synchronous errors thrown by a misbehaving custom thenable.
+    }
+    throw new TypeError('Async response parsing is not supported; `parse` must be synchronous.');
+}
+
 /**
  * Executes a `ResponseParser` synchronously against a raw decoded response
  * payload.
@@ -148,21 +163,17 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
  * so callable schemas (such as ArkType, which return error objects instead of
  * throwing when called directly) are validated via `'~standard'.validate`.
  *
- * Asynchronous Standard Schema results (`PromiseLike`) are rejected synchronously
- * (attaching a no-op rejection handler to avoid unhandled promise rejections) so
- * `ApiClient.request()`, `PlatformClient.mutation()`, and synchronous reactive
- * snapshots (`ParsedResourceView.getSnapshot()`) behave consistently.
+ * Asynchronous results (`PromiseLike`) from either a Standard Schema or a plain
+ * `async` parser function are rejected synchronously (attaching a no-op
+ * rejection handler to avoid unhandled promise rejections) so `ApiClient`,
+ * `PlatformClient.mutation()`, and synchronous reactive snapshots
+ * (`ParsedResourceView.getSnapshot()`) behave consistently.
  */
 export function executeResponseParser<TData>(parser: ResponseParser<TData>, raw: unknown): TData {
     if (isStandardSchema<TData>(parser)) {
         const result = parser['~standard'].validate(raw);
         if (isPromiseLike(result)) {
-            try {
-                result.then(undefined, () => {});
-            } catch {
-                // Ignore synchronous errors thrown by a misbehaving custom thenable.
-            }
-            throw new TypeError('Async Standard Schema validation is not supported in synchronous response parsing.');
+            rejectAsyncParseResult(result);
         }
         if (result.issues) {
             throw new StandardSchemaValidationError(result.issues);
@@ -170,5 +181,9 @@ export function executeResponseParser<TData>(parser: ResponseParser<TData>, raw:
         return result.value;
     }
 
-    return parser(raw);
+    const parsed = parser(raw);
+    if (isPromiseLike(parsed)) {
+        rejectAsyncParseResult(parsed);
+    }
+    return parsed;
 }

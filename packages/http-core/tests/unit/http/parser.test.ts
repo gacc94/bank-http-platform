@@ -82,6 +82,7 @@ function createAsyncSchema<TOutput>(
 
 const identityParser = (raw: unknown) => raw;
 const uppercaseMapper = (raw: unknown) => ({ normalized: String(raw).toUpperCase() });
+const rejectingAsyncFnParser = () => Promise.reject(new Error('async fn boom'));
 
 const okTransport = (data: unknown, status = 200): HttpTransport => ({
     send: vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
@@ -198,8 +199,57 @@ describe('Standard Schema v1 response parsing', () => {
             unhandledCount: unhandled.length,
         }).toEqual({
             threwTypeError: true,
-            message: 'Async Standard Schema validation is not supported in synchronous response parsing.',
+            message: 'Async response parsing is not supported; `parse` must be synchronous.',
             unhandledCount: 0,
+        });
+    });
+
+    it('rejects async plain parser functions synchronously and suppresses unhandled rejections', async () => {
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => {
+            unhandled.push(reason);
+        };
+        process.on('unhandledRejection', onUnhandled);
+        const api = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: okTransport({ id: 'acc-1' }, 201),
+        });
+
+        const caught = await api
+            .post('/transfers', { amount: 50 }, { parse: rejectingAsyncFnParser })
+            .catch((error: unknown) => error);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        process.off('unhandledRejection', onUnhandled);
+
+        expect({
+            code: isHttpError(caught) ? caught.code : undefined,
+            outcome: isHttpError(caught) ? caught.outcome : undefined,
+            status: isHttpError(caught) ? caught.status : undefined,
+            unhandledCount: unhandled.length,
+        }).toEqual({
+            code: 'PARSE_ERROR',
+            outcome: 'succeeded',
+            status: 201,
+            unhandledCount: 0,
+        });
+    });
+
+    it('defines StandardSchemaValidationError.issues as non-enumerable so cause serialization never leaks PII', () => {
+        const validationError = new StandardSchemaValidationError([
+            { message: "Invalid enum value, received 'SECRET_ACCOUNT_123'", path: ['secretField'] },
+        ]);
+        const serializedCause = JSON.stringify(validationError);
+
+        expect({
+            includesIssuesKey: Object.keys(validationError).includes('issues'),
+            leaksMessageInJson: serializedCause.includes('SECRET_ACCOUNT_123'),
+            leaksPathInJson: serializedCause.includes('secretField'),
+            readableDirectly: validationError.issues.length,
+        }).toEqual({
+            includesIssuesKey: false,
+            leaksMessageInJson: false,
+            leaksPathInJson: false,
+            readableDirectly: 1,
         });
     });
 
