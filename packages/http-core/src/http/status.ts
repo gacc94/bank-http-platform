@@ -23,4 +23,4 @@ export const HTTP_STATUS = {
 
 export const isSuccessStatus = (status: number): boolean => status >= 200 && status < 300;
 
-export const isServerErrorStatus = (status: number): boolean => status >= 500 && status < 600;
+export const isServerErrorStatus = (status: number): boolean => status >= 500;
