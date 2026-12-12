@@ -1,10 +1,10 @@
-import type { HttpError } from '@bank-http/angular';
+import type { HttpError, HttpErrorMapper } from '@bank-http/angular';
 
 /**
  * Translates technical HTTP status errors into domain-friendly Spanish banking
  * messages while preserving `code`, `status`, `details`, and `correlationId`.
  */
-export function bankingErrorMapper(error: HttpError): HttpError {
+export const bankingErrorMapper: HttpErrorMapper = (error: HttpError): HttpError => {
     if (error.status === 503) {
         return error.with({
             message: 'El servicio de cuentas no está disponible temporalmente. Intenta nuevamente.',
@@ -16,4 +16,4 @@ export function bankingErrorMapper(error: HttpError): HttpError {
         });
     }
     return error;
-}
+};

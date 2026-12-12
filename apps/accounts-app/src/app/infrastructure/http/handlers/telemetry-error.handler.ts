@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import type { HttpError } from '@bank-http/angular';
+import type { HttpError, HttpErrorHandler } from '@bank-http/angular';
 
 import { SimulationControls } from '../../../presentation/state/simulation-controls';
 
@@ -7,7 +7,7 @@ import { SimulationControls } from '../../../presentation/state/simulation-contr
  * Global side-effect error observer recording non-validation HTTP errors for
  * the top telemetry banner without altering the thrown `HttpError`.
  */
-export function telemetryErrorHandler(error: HttpError): void {
+export const telemetryErrorHandler: HttpErrorHandler = (error: HttpError): void => {
     if (error.status === 400) {
         return;
     }
@@ -18,4 +18,4 @@ export function telemetryErrorHandler(error: HttpError): void {
         message: error.message,
         correlationId: error.correlationId,
     });
-}
+};

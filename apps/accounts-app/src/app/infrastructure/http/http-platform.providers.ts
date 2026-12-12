@@ -33,8 +33,8 @@ export function provideAccountsHttp(overrides: Partial<HttpClientConfig> = {}): 
             { ...DEFAULT_ACCOUNTS_HTTP_CONFIG, ...configOverrides },
             withHttpRetry(retry ?? { maxAttempts: 2, baseDelayMs: 300 }),
             withHttpInterceptors([simulationInterceptor]),
-            withHttpErrorMapper(bankingErrorMapper),
-            withHttpErrorHandler(telemetryErrorHandler),
+            withHttpErrorMapper([bankingErrorMapper]),
+            withHttpErrorHandler([telemetryErrorHandler]),
         ),
         { provide: AccountsRepository, useClass: HttpAccountsRepository },
     ]);
