@@ -54,6 +54,11 @@ export interface ExtractErrorMessageOptions {
 
 export interface HttpErrorContext {
     readonly method: HttpMethod;
+    /**
+     * Request URL sanitized for telemetry: query string and fragment are stripped
+     * (`origin + pathname`, or `pathname` for relative URLs) so sensitive parameters
+     * such as PII or tokens are never leaked into logs or observability backends.
+     */
     readonly url: string;
     readonly durationMs: number;
 }

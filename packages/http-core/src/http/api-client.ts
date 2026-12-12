@@ -215,14 +215,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                         );
                     } catch (attemptError) {
                         const normalizedAttempt = normalizeUnknownError(attemptError, requestWithId.correlationId);
-                        if (
-                            !isIdempotentMethod(requestWithId.method) &&
-                            !hasHeaderCaseInsensitive(requestWithId.headers, 'idempotency-key') &&
-                            normalizedAttempt.retryable
-                        ) {
-                            throw normalizedAttempt.with({ retryable: false });
-                        }
-                        throw normalizedAttempt;
+                        throw withUnknownOutcomeSafety(normalizedAttempt, requestWithId.method, requestWithId.headers);
                     }
 
                     return {
@@ -271,15 +264,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                           cause: rawNormalized,
                       })
                     : rawNormalized;
-            // Banking safety: non-idempotent requests (POST/PATCH) without an explicit
-            // Idempotency-Key have unknown server outcome on transport/gateway failures,
-            // so never expose `retryable: true` to UI retry buttons.
-            const normalized =
-                !isIdempotentMethod(lastMethod) &&
-                !hasHeaderCaseInsensitive(lastHeaders, 'idempotency-key') &&
-                normalizedBase.retryable
-                    ? normalizedBase.with({ retryable: false })
-                    : normalizedBase;
+            const normalized = withUnknownOutcomeSafety(normalizedBase, lastMethod, lastHeaders);
             let mapped = normalized;
             if (config.errorMapper) {
                 try {
@@ -296,7 +281,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             if (mapped.code !== 'ABORTED_ERROR' && config.onError) {
                 const errorContext = {
                     method: lastMethod,
-                    url: lastUrl,
+                    url: sanitizeUrlForTelemetry(lastUrl),
                     durationMs: Math.round(performance.now() - startedAt),
                 };
                 try {
@@ -419,6 +404,32 @@ export function bindAbortSignalToClient(client: ApiClient, defaultSignal: AbortS
         loading: client.loading,
         interceptors: client.interceptors,
     };
+}
+
+/**
+ * Banking safety: non-idempotent requests (`POST`/`PATCH`) without an explicit
+ * `Idempotency-Key` have an unknown server outcome on transport or gateway
+ * failures, so `retryable` is cleared to prevent unsafe UI retry prompts.
+ */
+function withUnknownOutcomeSafety(error: HttpError, method: HttpMethod, headers: Record<string, string>): HttpError {
+    if (!isIdempotentMethod(method) && !hasHeaderCaseInsensitive(headers, 'idempotency-key') && error.retryable) {
+        return error.with({ retryable: false });
+    }
+    return error;
+}
+
+/**
+ * Strips query strings, fragments, and embedded credentials from a request URL
+ * before passing it to `onError` telemetry observers to prevent PII leakage.
+ */
+function sanitizeUrlForTelemetry(rawUrl: string): string {
+    try {
+        const parsed = new URL(rawUrl);
+        return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+        const withoutFragment = rawUrl.split('#')[0] ?? rawUrl;
+        return withoutFragment.split('?')[0] ?? withoutFragment;
+    }
 }
 
 interface CombinedAbortSignal {

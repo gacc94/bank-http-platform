@@ -1048,4 +1048,29 @@ describe('createApiClient', () => {
 
         expect(seenRetryableInsideInterceptor).toBe(false);
     });
+
+    it('strips query parameters and fragments from context.url passed to onError to avoid leaking PII', async () => {
+        const onError =
+            vi.fn<(error: HttpError, context?: { method: string; url: string; durationMs: number }) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 404,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { message: 'Client not found' },
+                }),
+            },
+            onError,
+        });
+
+        await client.get('/clients#profile', { params: { dni: '12345678', token: 'secret' } }).catch(() => {});
+
+        expect(onError.mock.calls[0]?.[1]).toEqual({
+            method: 'GET',
+            url: 'http://bank.local/api/clients',
+            durationMs: expect.any(Number),
+        });
+    });
 });
