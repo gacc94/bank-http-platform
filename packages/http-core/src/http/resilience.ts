@@ -56,12 +56,13 @@ export function isRetryableErrorCode(code: HttpErrorCode, status?: number): bool
  * Classifies server execution outcome for a non-OK HTTP response status
  * using a fail-closed banking policy:
  *
- * - `408 Request Timeout` and any `5xx` status other than `501` / `503`
+ * - Non-HTTP status (`<= 0`, e.g. XHR / custom adapter network error `status: 0`),
+ *   `408 Request Timeout`, and any `>= 500` status other than `501` / `503`
  *   (including `500`, `502`, `504`, `507`, `520`, `524`) report `'unknown'`.
  * - Deterministic `4xx` statuses (except `408`), `501`, and `503` report `'rejected'`.
  */
 export function inferStatusOutcome(status: number): HttpErrorOutcome {
-    if (status === HTTP_STATUS.REQUEST_TIMEOUT) {
+    if (status <= 0 || status === HTTP_STATUS.REQUEST_TIMEOUT) {
         return 'unknown';
     }
     if (isServerErrorStatus(status)) {
