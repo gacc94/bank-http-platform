@@ -1,4 +1,4 @@
-import { inferStatusOutcome, isRetryableStatus, parseRetryAfterMs } from '../resilience';
+import { inferStatusOutcome, isRetryableErrorCode, isRetryableStatus, parseRetryAfterMs } from '../resilience';
 import { isServerErrorStatus } from '../status';
 import type { RawResponse } from '../types';
 import { HttpError, isHttpError, type HttpErrorOutcome } from './http-error';
@@ -26,6 +26,32 @@ export function createHttpStatusError(
     correlationId: string,
     options?: ExtractErrorMessageOptions,
 ): HttpError {
+    if (raw.status === 0) {
+        return new HttpError({
+            code: 'NETWORK_ERROR',
+            status: 0,
+            outcome: 'unknown',
+            message: 'Network error while communicating with service',
+            details: raw.data,
+            correlationId,
+            serverRequestId: extractServerRequestId(raw.headers),
+            retryable: isRetryableErrorCode('NETWORK_ERROR'),
+        });
+    }
+
+    if (!Number.isInteger(raw.status) || raw.status < 100) {
+        return new HttpError({
+            code: 'UNKNOWN_ERROR',
+            status: raw.status,
+            outcome: 'unknown',
+            message: 'Unexpected HTTP error',
+            details: raw.data,
+            correlationId,
+            serverRequestId: extractServerRequestId(raw.headers),
+            retryable: false,
+        });
+    }
+
     const isServerError = isServerErrorStatus(raw.status);
 
     return new HttpError({

@@ -476,6 +476,32 @@ describe('createHttpStatusError', () => {
             s524: 'unknown',
         });
     });
+
+    it('classifies non-HTTP status 0 as retryable NETWORK_ERROR and invalid statuses (< 100 / NaN) as UNKNOWN_ERROR with outcome unknown', () => {
+        const fromZero = createHttpStatusError({ status: 0, ok: false, headers: new Headers(), data: null }, 'c-0');
+        const fromNaN = createHttpStatusError(
+            { status: Number.NaN, ok: false, headers: new Headers(), data: { secret: 'raw' } },
+            'c-nan',
+        );
+
+        expect({
+            zeroCode: fromZero.code,
+            zeroOutcome: fromZero.outcome,
+            zeroRetryable: fromZero.retryable,
+            nanCode: fromNaN.code,
+            nanOutcome: fromNaN.outcome,
+            nanRetryable: fromNaN.retryable,
+            nanMessage: fromNaN.message,
+        }).toEqual({
+            zeroCode: 'NETWORK_ERROR',
+            zeroOutcome: 'unknown',
+            zeroRetryable: true,
+            nanCode: 'UNKNOWN_ERROR',
+            nanOutcome: 'unknown',
+            nanRetryable: false,
+            nanMessage: 'Unexpected HTTP error',
+        });
+    });
 });
 
 describe('createRequestError', () => {
