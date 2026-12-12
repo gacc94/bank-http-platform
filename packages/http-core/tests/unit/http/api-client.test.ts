@@ -4,6 +4,7 @@ import {
     HttpError,
     bindAbortSignalToClient,
     createApiClient,
+    isApiClient,
     isHttpResponse,
     unwrapResponseData,
     type HttpTransport,
@@ -1156,6 +1157,26 @@ describe('createApiClient', () => {
             sendCalls: 0,
             messageContainsSecret: false,
             telemetryUrl: 'http://bank.local/api/accounts',
+        });
+    });
+
+    it('identifies ApiClient instances created by createApiClient and bindAbortSignalToClient via isApiClient', () => {
+        const client = createApiClient({ baseUrl: 'http://bank.local/api', transport: okTransport() });
+        const bound = bindAbortSignalToClient(client, new AbortController().signal);
+        const config = { baseUrl: 'http://bank.local/api' };
+
+        const checks = {
+            fromCreate: isApiClient(client),
+            fromBound: isApiClient(bound),
+            fromConfig: isApiClient(config),
+            fromNull: isApiClient(null),
+        };
+
+        expect(checks).toEqual({
+            fromCreate: true,
+            fromBound: true,
+            fromConfig: false,
+            fromNull: false,
         });
     });
 });

@@ -1,8 +1,8 @@
-import { bindAbortSignalToClient, createApiClient, unwrapResponseData } from '../http/api-client';
-import { HttpError, isHttpError } from '../http/errors';
-import { isValidTimerMs } from '../http/transport';
-import type { ApiClient, HttpClientConfig, ResourceRequest, UnwrapHttpResponse } from '../http/types';
-import type { ExternalStore, Listener, ListenerErrorHandler } from '../primitives/subscribable';
+import { bindAbortSignalToClient, createApiClient, isApiClient, unwrapResponseData } from '../http/api-client';
+import { createParseError } from '../http/errors';
+import type { ApiClient, HttpClientConfig, UnwrapHttpResponse } from '../http/types';
+import type { ListenerErrorHandler } from '../primitives/subscribable';
+import { isValidTimerMs } from '../utils/timers';
 import {
     deriveResourceKeyFromRequest,
     deriveResourceKeyFromUrl,
@@ -12,17 +12,13 @@ import {
     normalizeResourceKey,
     type NormalizedResourceKey,
     type ResourceKey,
+    type ResourceRequest,
 } from './key';
 import { Mutation, type MutationCallbacks } from './mutation';
-import { IDLE_RESOURCE_STATE, Resource, type ResourceState } from './resource';
+import { ParsedResourceView, type RawResponseEnvelope } from './parsed-resource-view';
+import { Resource } from './resource';
 
 const DEFAULT_CACHE_GC_TIME_MS = 5 * 60_000;
-
-interface RawResponseEnvelope {
-    readonly data: unknown;
-    readonly status: number;
-    readonly correlationId: string;
-}
 
 interface ResourceEntry {
     readonly key: NormalizedResourceKey;
@@ -31,121 +27,6 @@ interface ResourceEntry {
     defaultView?: Resource<unknown>;
     readonly parsedViews?: WeakMap<(value: unknown) => unknown, Resource<unknown>>;
     gcTimer?: ReturnType<typeof setTimeout>;
-}
-
-/**
- * Lightweight observer-side view over a shared raw `Resource<RawResponseEnvelope>`.
- *
- * Allows multiple consumers requesting the same URL with different `parse`
- * mappers (e.g. `toAccountCard` vs `toAccountDetail`) to share a single cached
- * raw network request without overwriting each other's transformed data.
- */
-class ParsedResourceView<TData> implements ExternalStore<ResourceState<TData>> {
-    private readonly source: Resource<RawResponseEnvelope>;
-    private readonly parse?: (value: unknown) => TData;
-    private lastSourceSnapshot: ResourceState<RawResponseEnvelope> | undefined;
-    private cachedSnapshot: ResourceState<TData> = IDLE_RESOURCE_STATE;
-
-    constructor(source: Resource<RawResponseEnvelope>, parse?: (value: unknown) => TData) {
-        this.source = source;
-        this.parse = parse;
-    }
-
-    readonly subscribe = (listener: Listener): (() => void) => this.source.subscribe(listener);
-
-    get hasObservers(): boolean {
-        return this.source.hasObservers;
-    }
-
-    readonly getSnapshot = (): ResourceState<TData> => {
-        const sourceSnap = this.source.getSnapshot();
-        if (sourceSnap === this.lastSourceSnapshot) {
-            return this.cachedSnapshot;
-        }
-        this.lastSourceSnapshot = sourceSnap;
-
-        if (sourceSnap.data === undefined) {
-            this.cachedSnapshot = Object.freeze({
-                status: sourceSnap.status,
-                data: undefined,
-                error: sourceSnap.error,
-                isFetching: sourceSnap.isFetching,
-            });
-            return this.cachedSnapshot;
-        }
-
-        if (!this.parse) {
-            this.cachedSnapshot = Object.freeze({
-                status: sourceSnap.status,
-                data: sourceSnap.data.data as TData,
-                error: sourceSnap.error,
-                isFetching: sourceSnap.isFetching,
-            });
-            return this.cachedSnapshot;
-        }
-
-        try {
-            const parsed = this.parse(sourceSnap.data.data);
-            this.cachedSnapshot = Object.freeze({
-                status: sourceSnap.status,
-                data: parsed,
-                error: sourceSnap.error,
-                isFetching: sourceSnap.isFetching,
-            });
-            return this.cachedSnapshot;
-        } catch (error) {
-            const parseError = isHttpError(error)
-                ? error
-                : new HttpError({
-                      code: 'PARSE_ERROR',
-                      status: sourceSnap.data.status,
-                      correlationId: sourceSnap.data.correlationId,
-                      message:
-                          error instanceof Error && error.message ? error.message : 'Failed to parse response payload',
-                      retryable: false,
-                      cause: error,
-                  });
-            this.cachedSnapshot = Object.freeze({
-                status: 'error',
-                data: undefined,
-                error: parseError,
-                isFetching: sourceSnap.isFetching,
-            });
-            return this.cachedSnapshot;
-        }
-    };
-
-    setFetcher(): void {
-        // Shared declarative views delegate fetching to the underlying raw resource.
-    }
-
-    async fetch(options?: { force?: boolean }): Promise<TData | undefined> {
-        const envelope = await this.source.fetch(options);
-        if (envelope === undefined) {
-            return undefined;
-        }
-        const snap = this.getSnapshot();
-        return snap.status === 'error' ? undefined : snap.data;
-    }
-
-    refetch(): Promise<TData | undefined> {
-        return this.fetch({ force: true });
-    }
-
-    fetchIfIdle(): Promise<TData | undefined> | undefined {
-        if (this.source.getSnapshot().status === 'idle') {
-            return this.fetch();
-        }
-        return undefined;
-    }
-
-    cancel(): void {
-        this.source.cancel();
-    }
-
-    reset(): void {
-        this.source.reset();
-    }
 }
 
 /**
@@ -557,16 +438,6 @@ export function isPlatformClient(value: unknown): value is PlatformClient {
     );
 }
 
-function isApiClient(value: ApiClient | HttpClientConfig): value is ApiClient {
-    return (
-        typeof value === 'object' &&
-        value !== null &&
-        'request' in value &&
-        typeof value.request === 'function' &&
-        'loading' in value
-    );
-}
-
 function snapshotResourceRequest(request: ResourceRequest): ResourceRequest {
     return {
         ...request,
@@ -601,16 +472,10 @@ async function executeResourceRequest<TData>(
     try {
         return parse(response.data);
     } catch (error) {
-        if (isHttpError(error)) {
-            throw error;
-        }
-        throw new HttpError({
-            code: 'PARSE_ERROR',
+        throw createParseError(error, {
             status: response.status,
             correlationId: response.correlationId,
-            message: error instanceof Error && error.message ? error.message : 'Failed to parse response payload',
-            retryable: false,
-            cause: error,
+            fallbackMessage: 'Failed to parse response payload',
         });
     }
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createParseError } from '../../../src/http/errors';
 import {
     HttpError,
     composeErrorHandlers,
@@ -485,5 +486,41 @@ describe('composeErrorHandlers', () => {
         await composed?.(input, context);
 
         expect(received).toEqual([context]);
+    });
+});
+
+describe('createParseError', () => {
+    it('wraps raw parser exceptions into non-retryable PARSE_ERROR preserving status, correlationId, and cause', () => {
+        const cause = new Error('Expected string for accountId');
+
+        const error = createParseError(cause, { status: 200, correlationId: 'corr-parse-1' });
+
+        expect({
+            code: error.code,
+            status: error.status,
+            correlationId: error.correlationId,
+            message: error.message,
+            retryable: error.retryable,
+            cause: error.cause,
+        }).toEqual({
+            code: 'PARSE_ERROR',
+            status: 200,
+            correlationId: 'corr-parse-1',
+            message: 'Expected string for accountId',
+            retryable: false,
+            cause,
+        });
+    });
+
+    it('returns existing HttpError instances untouched', () => {
+        const existing = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            message: 'Domain validation failed',
+        });
+
+        const result = createParseError(existing, { status: 200, correlationId: 'corr-ignored' });
+
+        expect(result).toBe(existing);
     });
 });

@@ -1,5 +1,16 @@
-import type { ResourceRequest } from '../http/types';
+import type { HttpMethod, RequestOptions } from '../http/types';
+import { mergeHeaders } from '../utils/headers';
 import { normalizeRoutePath } from '../utils/url';
+
+/**
+ * Declarative HTTP request descriptor accepted by `PlatformClient.resource()`
+ * and `PlatformClient.mutation()`. Mirrors `RequestOptions` without exposing
+ * `signal` (managed automatically) or `parse` (configured on resource/mutation options).
+ */
+export interface ResourceRequest<TBody = unknown> extends Omit<RequestOptions<TBody>, 'signal' | 'parse'> {
+    readonly url: string;
+    readonly method?: HttpMethod;
+}
 
 /**
  * Resource cache key contract:
@@ -174,7 +185,8 @@ function normalizeRequestHeadersForKey(headers?: Record<string, string>): Record
     if (!headers) {
         return undefined;
     }
-    const entries = Object.entries(headers);
+    const merged = mergeHeaders(headers);
+    const entries = Object.entries(merged);
     if (entries.length === 0) {
         return undefined;
     }

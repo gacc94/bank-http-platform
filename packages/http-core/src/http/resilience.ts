@@ -1,3 +1,4 @@
+import { hasHeaderCaseInsensitive } from '../utils/headers';
 import { HttpError, isHttpError } from './errors';
 import type { HttpMethod, RetryConfig } from './types';
 
@@ -7,6 +8,22 @@ const DEFAULT_MAX_DELAY_MS = 5_000;
 
 export function isIdempotentMethod(method: HttpMethod): boolean {
     return IDEMPOTENT_METHODS.has(method);
+}
+
+/**
+ * Banking safety: non-idempotent requests (`POST`/`PATCH`) without an explicit
+ * `Idempotency-Key` have an unknown server outcome on transport or gateway
+ * failures, so `retryable` is cleared to prevent unsafe UI retry prompts.
+ */
+export function withUnknownOutcomeSafety(
+    error: HttpError,
+    method: HttpMethod,
+    headers: Record<string, string>,
+): HttpError {
+    if (!isIdempotentMethod(method) && !hasHeaderCaseInsensitive(headers, 'idempotency-key') && error.retryable) {
+        return error.with({ retryable: false });
+    }
+    return error;
 }
 
 /**

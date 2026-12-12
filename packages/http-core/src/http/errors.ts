@@ -299,3 +299,29 @@ export function normalizeUnknownError(error: unknown, correlationId?: string): H
         cause: error,
     });
 }
+
+/**
+ * Normalizes a failure thrown by a response `parse` mapper/validator into a
+ * non-retryable `PARSE_ERROR` preserving HTTP `status` and `correlationId`.
+ * Passes existing `HttpError` instances through untouched.
+ */
+export function createParseError(
+    cause: unknown,
+    metadata: { readonly status?: number; readonly correlationId?: string; readonly fallbackMessage?: string } = {},
+): HttpError {
+    if (isHttpError(cause)) {
+        return cause;
+    }
+
+    return new HttpError({
+        code: 'PARSE_ERROR',
+        status: metadata.status,
+        correlationId: metadata.correlationId,
+        message:
+            cause instanceof Error && cause.message
+                ? cause.message
+                : (metadata.fallbackMessage ?? 'Failed to parse response payload'),
+        retryable: false,
+        cause,
+    });
+}

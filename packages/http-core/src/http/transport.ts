@@ -1,14 +1,7 @@
 import { hasHeaderCaseInsensitive } from '../utils/headers';
+import { isValidTimerMs } from '../utils/timers';
 import { HttpError, isHttpError } from './errors';
 import type { HttpTransport, NormalizedRequest, RawResponse } from './types';
-
-// Maximum safe 32-bit signed integer delay accepted by `setTimeout` (~24.8 days).
-// Passing `Infinity`, `0`, or values above this ceiling overflows `setTimeout` to 1ms.
-const MAX_SAFE_TIMER_MS = 2_147_483_647;
-
-export function isValidTimerMs(ms: number | undefined): ms is number {
-    return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 && ms <= MAX_SAFE_TIMER_MS;
-}
 
 export function isReadableStreamBody(body: unknown): body is ReadableStream {
     return typeof ReadableStream !== 'undefined' && body instanceof ReadableStream;

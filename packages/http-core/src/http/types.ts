@@ -134,16 +134,6 @@ export interface RequestOptions<TBody = unknown, TData = unknown> {
     trackLoading?: boolean;
 }
 
-/**
- * Declarative HTTP request descriptor accepted by `PlatformClient.resource()`
- * and `PlatformClient.mutation()`. Mirrors `RequestOptions` without exposing
- * `signal` (managed automatically) or `parse` (configured on resource/mutation options).
- */
-export interface ResourceRequest<TBody = unknown> extends Omit<RequestOptions<TBody>, 'signal' | 'parse'> {
-    readonly url: string;
-    readonly method?: HttpMethod;
-}
-
 export interface HttpClientConfig {
     /** Base URL prepended to relative paths (e.g. `http://localhost:3001/api`). */
     baseUrl?: string;

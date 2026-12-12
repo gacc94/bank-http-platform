@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildRequestUrl, encodePath, normalizeRoutePath } from '../../../src/index';
+import { buildRequestUrl, encodePath, normalizeRoutePath, sanitizeUrlForTelemetry } from '../../../src/index';
 
 describe('encodePath', () => {
     it('URI-encodes every interpolated segment to neutralize path traversal characters', () => {
@@ -206,5 +206,23 @@ describe('buildRequestUrl', () => {
             });
 
         expect(act).toThrow('Invalid allowedOrigins entry');
+    });
+});
+
+describe('sanitizeUrlForTelemetry', () => {
+    it('strips embedded credentials, query strings, and fragments from absolute URLs', () => {
+        const rawUrl = 'https://alice:secret@bff.bank.local/api/clients?dni=12345678#details';
+
+        const sanitized = sanitizeUrlForTelemetry(rawUrl);
+
+        expect(sanitized).toBe('https://bff.bank.local/api/clients');
+    });
+
+    it('strips query strings and fragments from relative paths', () => {
+        const rawUrl = '/api/clients?dni=12345678#profile';
+
+        const sanitized = sanitizeUrlForTelemetry(rawUrl);
+
+        expect(sanitized).toBe('/api/clients');
     });
 });

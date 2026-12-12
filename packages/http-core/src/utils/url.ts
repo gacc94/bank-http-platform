@@ -65,6 +65,20 @@ export function normalizeRoutePath(path: string): string {
 }
 
 /**
+ * Strips query strings, fragments, and embedded credentials from a request URL
+ * before passing it to telemetry observers (`onError`) to prevent PII leakage.
+ */
+export function sanitizeUrlForTelemetry(rawUrl: string): string {
+    try {
+        const parsed = new URL(rawUrl);
+        return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+        const withoutFragment = rawUrl.split('#')[0] ?? rawUrl;
+        return withoutFragment.split('?')[0] ?? withoutFragment;
+    }
+}
+
+/**
  * Joins `baseUrl` with `path`, validates the **resolved WHATWG `URL`** against
  * origin and traversal invariants (deny-by-default), and merges `params` cleanly
  * into any existing query string (replacing duplicate keys via `URLSearchParams.set()`).

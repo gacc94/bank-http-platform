@@ -9,10 +9,23 @@ export {
 
 // Utils
 export { mergeHeaders } from './utils/headers';
-export { buildRequestUrl, encodePath, normalizeRoutePath, type BuildRequestUrlOptions } from './utils/url';
+export { isValidTimerMs } from './utils/timers';
+export {
+    buildRequestUrl,
+    encodePath,
+    normalizeRoutePath,
+    sanitizeUrlForTelemetry,
+    type BuildRequestUrlOptions,
+} from './utils/url';
 
 // HTTP layer
-export { bindAbortSignalToClient, createApiClient, isHttpResponse, unwrapResponseData } from './http/api-client';
+export {
+    bindAbortSignalToClient,
+    createApiClient,
+    isApiClient,
+    isHttpResponse,
+    unwrapResponseData,
+} from './http/api-client';
 export {
     HttpError,
     composeErrorHandlers,
@@ -31,7 +44,7 @@ export {
 } from './http/errors';
 export { InterceptorManager, runInterceptorPipeline } from './http/interceptors';
 export { LoadingManager, type LoadingSnapshot, type ReadonlyLoadingState } from './http/loading-manager';
-export { executeWithRetry, isIdempotentMethod } from './http/resilience';
+export { executeWithRetry, isIdempotentMethod, withUnknownOutcomeSafety } from './http/resilience';
 export { FetchTransport } from './http/transport';
 export type {
     ApiClient,
@@ -46,7 +59,6 @@ export type {
     QueryParamValue,
     RawResponse,
     RequestOptions,
-    ResourceRequest,
     RetryConfig,
     UnwrapHttpResponse,
 } from './http/types';
@@ -63,6 +75,7 @@ export {
     normalizeResourceKey,
     type NormalizedResourceKey,
     type ResourceKey,
+    type ResourceRequest,
 } from './state/key';
 export {
     Mutation,

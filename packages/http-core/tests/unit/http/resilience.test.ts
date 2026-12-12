@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { computeRetryDelayMs } from '../../../src/http/resilience';
-import { HttpError, executeWithRetry, isIdempotentMethod, type HttpMethod } from '../../../src/index';
+import {
+    HttpError,
+    executeWithRetry,
+    isIdempotentMethod,
+    withUnknownOutcomeSafety,
+    type HttpMethod,
+} from '../../../src/index';
 
 describe('isIdempotentMethod', () => {
     it.each<HttpMethod>(['GET', 'PUT', 'DELETE'])('returns true for idempotent method %s', (method) => {
@@ -14,6 +20,30 @@ describe('isIdempotentMethod', () => {
         const result = isIdempotentMethod(method);
 
         expect(result).toBe(false);
+    });
+});
+
+describe('withUnknownOutcomeSafety', () => {
+    it('clears retryable on non-idempotent methods without Idempotency-Key and preserves it otherwise', () => {
+        const retryableError = new HttpError({
+            code: 'TIMEOUT_ERROR',
+            message: 'Timed out',
+            retryable: true,
+        });
+
+        const results = {
+            postWithoutKey: withUnknownOutcomeSafety(retryableError, 'POST', {}).retryable,
+            patchWithoutKey: withUnknownOutcomeSafety(retryableError, 'PATCH', {}).retryable,
+            postWithKey: withUnknownOutcomeSafety(retryableError, 'POST', { 'idempotency-key': 'k-1' }).retryable,
+            getWithoutKey: withUnknownOutcomeSafety(retryableError, 'GET', {}).retryable,
+        };
+
+        expect(results).toEqual({
+            postWithoutKey: false,
+            patchWithoutKey: false,
+            postWithKey: true,
+            getWithoutKey: true,
+        });
     });
 });
 

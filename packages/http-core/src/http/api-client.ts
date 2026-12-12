@@ -1,10 +1,13 @@
+import { combineAbortSignals } from '../utils/abort';
+import { tryGenerateCryptoUuid } from '../utils/crypto';
 import { getHeaderCaseInsensitive, hasHeaderCaseInsensitive, mergeHeaders } from '../utils/headers';
-import { assertValidAllowedOrigins, buildRequestUrl, normalizeRoutePath } from '../utils/url';
-import { createHttpStatusError, HttpError, isHttpError, normalizeUnknownError } from './errors';
+import { isValidTimerMs } from '../utils/timers';
+import { assertValidAllowedOrigins, buildRequestUrl, normalizeRoutePath, sanitizeUrlForTelemetry } from '../utils/url';
+import { createHttpStatusError, createParseError, HttpError, normalizeUnknownError } from './errors';
 import { InterceptorManager, runInterceptorPipeline } from './interceptors';
 import { LoadingManager } from './loading-manager';
-import { executeWithRetry, isIdempotentMethod } from './resilience';
-import { FetchTransport, isReadableStreamBody, isValidTimerMs } from './transport';
+import { executeWithRetry, isIdempotentMethod, withUnknownOutcomeSafety } from './resilience';
+import { FetchTransport, isReadableStreamBody } from './transport';
 import type {
     ApiClient,
     HttpClientConfig,
@@ -18,24 +21,8 @@ import type {
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
-/**
- * Generates a cryptographically strong UUIDv4 using Web Crypto (`randomUUID` or
- * `getRandomValues`). Returns `undefined` when no CSPRNG is available in the runtime.
- */
-function tryGenerateCryptoUuid(): string | undefined {
-    if (typeof globalThis.crypto?.randomUUID === 'function') {
-        return globalThis.crypto.randomUUID();
-    }
-    if (typeof globalThis.crypto?.getRandomValues === 'function') {
-        const bytes = new Uint8Array(16);
-        globalThis.crypto.getRandomValues(bytes);
-        bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-        bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-    }
-    return undefined;
-}
+// Branded with `Symbol.for` so `isApiClient()` stays safe across dual ESM/CJS builds.
+const API_CLIENT_SYMBOL = Symbol.for('@bank-http/core.api-client');
 
 function defaultCorrelationId(): string {
     return tryGenerateCryptoUuid() ?? `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -243,17 +230,10 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                         data: parsedData,
                     };
                 } catch (cause) {
-                    if (isHttpError(cause)) {
-                        throw cause;
-                    }
-                    throw new HttpError({
-                        code: 'PARSE_ERROR',
+                    throw createParseError(cause, {
                         status: response.status,
-                        message:
-                            cause instanceof Error && cause.message ? cause.message : 'Failed to parse response data',
                         correlationId: response.correlationId,
-                        retryable: false,
-                        cause,
+                        fallbackMessage: 'Failed to parse response data',
                     });
                 }
             }
@@ -313,6 +293,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
     }
 
     return {
+        [API_CLIENT_SYMBOL]: true,
         request,
         get: <TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>) =>
             request<TData>('GET', path, options),
@@ -335,7 +316,30 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
             request<TData>('DELETE', path, options),
         loading: readonlyLoading,
         interceptors,
-    };
+    } as ApiClient;
+}
+
+/**
+ * Type guard recognizing `ApiClient` instances created by `createApiClient()` or
+ * `bindAbortSignalToClient()`, with structural fallback for custom test doubles.
+ */
+export function isApiClient(value: unknown): value is ApiClient {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    if (API_CLIENT_SYMBOL in value && (value as Record<symbol, unknown>)[API_CLIENT_SYMBOL] === true) {
+        return true;
+    }
+    const candidate = value as Record<string, unknown>;
+    return (
+        typeof candidate['request'] === 'function' &&
+        typeof candidate['get'] === 'function' &&
+        typeof candidate['post'] === 'function' &&
+        typeof candidate['put'] === 'function' &&
+        typeof candidate['delete'] === 'function' &&
+        typeof candidate['loading'] === 'object' &&
+        candidate['loading'] !== null
+    );
 }
 
 /**
@@ -387,6 +391,7 @@ export function bindAbortSignalToClient(client: ApiClient, defaultSignal: AbortS
     };
 
     return {
+        [API_CLIENT_SYMBOL]: true,
         request: <TData, TBody = unknown>(method: HttpMethod, path: string, options?: RequestOptions<TBody, TData>) =>
             runWithSignal(options, (bound) => client.request<TData, TBody>(method, path, bound)),
         get: <TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>) =>
@@ -410,74 +415,5 @@ export function bindAbortSignalToClient(client: ApiClient, defaultSignal: AbortS
             runWithSignal(options, (bound) => client.delete<TData>(path, bound)),
         loading: client.loading,
         interceptors: client.interceptors,
-    };
-}
-
-/**
- * Banking safety: non-idempotent requests (`POST`/`PATCH`) without an explicit
- * `Idempotency-Key` have an unknown server outcome on transport or gateway
- * failures, so `retryable` is cleared to prevent unsafe UI retry prompts.
- */
-function withUnknownOutcomeSafety(error: HttpError, method: HttpMethod, headers: Record<string, string>): HttpError {
-    if (!isIdempotentMethod(method) && !hasHeaderCaseInsensitive(headers, 'idempotency-key') && error.retryable) {
-        return error.with({ retryable: false });
-    }
-    return error;
-}
-
-/**
- * Strips query strings, fragments, and embedded credentials from a request URL
- * before passing it to `onError` telemetry observers to prevent PII leakage.
- */
-function sanitizeUrlForTelemetry(rawUrl: string): string {
-    try {
-        const parsed = new URL(rawUrl);
-        return `${parsed.origin}${parsed.pathname}`;
-    } catch {
-        const withoutFragment = rawUrl.split('#')[0] ?? rawUrl;
-        return withoutFragment.split('?')[0] ?? withoutFragment;
-    }
-}
-
-interface CombinedAbortSignal {
-    readonly signal: AbortSignal;
-    readonly cleanup: () => void;
-}
-
-const NOOP_CLEANUP = (): void => {};
-
-function combineAbortSignals(primary: AbortSignal, secondary: AbortSignal): CombinedAbortSignal {
-    if (primary === secondary) {
-        return { signal: primary, cleanup: NOOP_CLEANUP };
-    }
-    if (typeof AbortSignal.any === 'function') {
-        return { signal: AbortSignal.any([primary, secondary]), cleanup: NOOP_CLEANUP };
-    }
-
-    const controller = new AbortController();
-    if (primary.aborted) {
-        controller.abort(primary.reason);
-        return { signal: controller.signal, cleanup: NOOP_CLEANUP };
-    }
-    if (secondary.aborted) {
-        controller.abort(secondary.reason);
-        return { signal: controller.signal, cleanup: NOOP_CLEANUP };
-    }
-
-    const cleanup = () => {
-        primary.removeEventListener('abort', onPrimaryAbort);
-        secondary.removeEventListener('abort', onSecondaryAbort);
-    };
-    const onPrimaryAbort = () => {
-        cleanup();
-        controller.abort(primary.reason);
-    };
-    const onSecondaryAbort = () => {
-        cleanup();
-        controller.abort(secondary.reason);
-    };
-
-    primary.addEventListener('abort', onPrimaryAbort, { once: true });
-    secondary.addEventListener('abort', onSecondaryAbort, { once: true });
-    return { signal: controller.signal, cleanup };
+    } as ApiClient;
 }
