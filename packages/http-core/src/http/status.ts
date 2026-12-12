@@ -22,6 +22,8 @@ export const HTTP_STATUS = {
     GATEWAY_TIMEOUT: 504,
 } as const;
 
+export const isValidHttpStatus = (status: number): boolean => Number.isInteger(status) && status >= 100;
+
 export const isSuccessStatus = (status: number): boolean => status >= 200 && status < 300;
 
 export const isServerErrorStatus = (status: number): boolean => status >= 500;

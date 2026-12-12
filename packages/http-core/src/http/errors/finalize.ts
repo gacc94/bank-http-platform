@@ -1,5 +1,5 @@
 import { withUnknownOutcomeSafety } from '../resilience';
-import { isSuccessStatus } from '../status';
+import { isSuccessStatus, isValidHttpStatus } from '../status';
 import type { HttpMethod } from '../types';
 import { normalizeUnknownError } from './classify';
 import { composeErrorMappers, runErrorMapperIsolated } from './compose';
@@ -25,9 +25,9 @@ export interface ErrorPipelineContext {
  *
  * - `'succeeded'` and `'not_sent'` are strictly immutable.
  * - `'unknown'` may only be refined to `'succeeded'` when `hasServerEvidence`
- *   (`status !== undefined`, e.g. a `500` whose body confirms commit) — never
- *   on a network drop or timeout with no server response, and never downgraded
- *   to `'rejected'` or `'not_sent'`.
+ *   (a valid HTTP status `>= 100` integer, e.g. a `500` whose body confirms
+ *   commit) — never on a network drop, timeout, or non-HTTP `status: 0` with
+ *   no server response, and never downgraded to `'rejected'` or `'not_sent'`.
  * - `'rejected'` may be refined to `'succeeded'` (e.g. `409 DUPLICATE_REQUEST`)
  *   or conservative `'unknown'`, never back to `'not_sent'`.
  */
@@ -129,7 +129,7 @@ export function finalizeError(error: unknown, ctx: ErrorPipelineContext): Finali
     // server response, losing `serverRequestId`, or flipping `retryable` back to `true`
     // on an unsafe non-idempotent / succeeded / not-sent error.
     let hardened = mapped;
-    const hasServerEvidence = safeNormalized.status !== undefined;
+    const hasServerEvidence = safeNormalized.status !== undefined && isValidHttpStatus(safeNormalized.status);
     const needsOutcomeRestore =
         safeNormalized.outcome !== undefined &&
         !canRefineOutcome(safeNormalized.outcome, hardened.outcome, hasServerEvidence);

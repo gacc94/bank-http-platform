@@ -1,8 +1,28 @@
 import { describe, expect, it } from 'vitest';
 
-import { isServerErrorStatus, isSuccessStatus } from '../../../src/http/status';
+import { isServerErrorStatus, isSuccessStatus, isValidHttpStatus } from '../../../src/http/status';
 
 describe('internal HTTP status range predicates', () => {
+    it('validates real HTTP status codes (>= 100 integers) via isValidHttpStatus', () => {
+        const results = {
+            s0: isValidHttpStatus(0),
+            s99: isValidHttpStatus(99),
+            s100: isValidHttpStatus(100),
+            s200: isValidHttpStatus(200),
+            sNaN: isValidHttpStatus(Number.NaN),
+            sFloat: isValidHttpStatus(200.5),
+        };
+
+        expect(results).toEqual({
+            s0: false,
+            s99: false,
+            s100: true,
+            s200: true,
+            sNaN: false,
+            sFloat: false,
+        });
+    });
+
     it('classifies 2xx boundaries accurately via isSuccessStatus', () => {
         const results = {
             s199: isSuccessStatus(199),

@@ -1027,11 +1027,18 @@ describe('finalizeError', () => {
         });
     });
 
-    it('permits refining outcome unknown to succeeded only when server status evidence exists (blocks on timeout/network errors)', () => {
+    it('permits refining outcome unknown to succeeded only when valid server status (>= 100) evidence exists (blocks on timeout and status 0)', () => {
         const timeoutNoResponse = new HttpError({
             code: 'TIMEOUT_ERROR',
             outcome: 'unknown',
             message: 'Timed out',
+            retryable: true,
+        });
+        const networkStatusZero = new HttpError({
+            code: 'NETWORK_ERROR',
+            status: 0,
+            outcome: 'unknown',
+            message: 'Network error while communicating with service',
             retryable: true,
         });
         const server500WithBody = new HttpError({
@@ -1049,6 +1056,12 @@ describe('finalizeError', () => {
             dispatched: true,
             errorMapper: (err) => err.with({ outcome: 'succeeded' }),
         });
+        const fromStatusZero = finalizeError(networkStatusZero, {
+            method: 'POST',
+            headers: {},
+            dispatched: true,
+            errorMapper: (err) => err.with({ outcome: 'succeeded' }),
+        });
         const fromServer500 = finalizeError(server500WithBody, {
             method: 'POST',
             headers: {},
@@ -1059,11 +1072,15 @@ describe('finalizeError', () => {
         expect({
             timeoutOutcome: fromTimeout.error.outcome,
             timeoutRetryable: fromTimeout.error.retryable,
+            statusZeroOutcome: fromStatusZero.error.outcome,
+            statusZeroRetryable: fromStatusZero.error.retryable,
             server500Outcome: fromServer500.error.outcome,
             server500Reason: fromServer500.error.reason,
         }).toEqual({
             timeoutOutcome: 'unknown',
             timeoutRetryable: false,
+            statusZeroOutcome: 'unknown',
+            statusZeroRetryable: false,
             server500Outcome: 'succeeded',
             server500Reason: 'ALREADY_COMMITTED',
         });

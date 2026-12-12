@@ -1,5 +1,5 @@
 import { inferStatusOutcome, isRetryableErrorCode, isRetryableStatus, parseRetryAfterMs } from '../resilience';
-import { isServerErrorStatus } from '../status';
+import { isServerErrorStatus, isValidHttpStatus } from '../status';
 import type { RawResponse } from '../types';
 import { HttpError, isHttpError, type HttpErrorOutcome } from './http-error';
 import { extractErrorMessage, type ExtractErrorMessageOptions } from './messages';
@@ -39,7 +39,7 @@ export function createHttpStatusError(
         });
     }
 
-    if (!Number.isInteger(raw.status) || raw.status < 100) {
+    if (!isValidHttpStatus(raw.status)) {
         return new HttpError({
             code: 'UNKNOWN_ERROR',
             status: raw.status,

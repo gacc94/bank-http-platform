@@ -1,6 +1,6 @@
 import { hasHeaderCaseInsensitive } from '../utils/headers';
 import { HttpError, isHttpError, type HttpErrorCode, type HttpErrorOutcome } from './errors/http-error';
-import { HTTP_STATUS, isServerErrorStatus } from './status';
+import { HTTP_STATUS, isServerErrorStatus, isValidHttpStatus } from './status';
 import type { HttpMethod, RetryConfig } from './types';
 
 const IDEMPOTENT_METHODS = new Set<HttpMethod>(['GET', 'PUT', 'DELETE']);
@@ -63,7 +63,7 @@ export function isRetryableErrorCode(code: HttpErrorCode, status?: number): bool
  * - Deterministic `4xx` statuses (except `408`), `501`, and `503` report `'rejected'`.
  */
 export function inferStatusOutcome(status: number): HttpErrorOutcome {
-    if (!Number.isInteger(status) || status < 100 || status === HTTP_STATUS.REQUEST_TIMEOUT) {
+    if (!isValidHttpStatus(status) || status === HTTP_STATUS.REQUEST_TIMEOUT) {
         return 'unknown';
     }
     if (isServerErrorStatus(status)) {
