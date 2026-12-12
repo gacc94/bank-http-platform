@@ -988,4 +988,46 @@ describe('finalizeError', () => {
             wasAborted: false,
         });
     });
+
+    it('permits refining outcome unknown to succeeded only when server status evidence exists (blocks on timeout/network errors)', () => {
+        const timeoutNoResponse = new HttpError({
+            code: 'TIMEOUT_ERROR',
+            outcome: 'unknown',
+            message: 'Timed out',
+            retryable: true,
+        });
+        const server500WithBody = new HttpError({
+            code: 'HTTP_SERVER_ERROR',
+            status: 500,
+            outcome: 'unknown',
+            message: 'HTTP request failed with status 500',
+            details: { code: 'ALREADY_COMMITTED' },
+            retryable: false,
+        });
+
+        const fromTimeout = finalizeError(timeoutNoResponse, {
+            method: 'POST',
+            headers: {},
+            dispatched: true,
+            errorMapper: (err) => err.with({ outcome: 'succeeded' }),
+        });
+        const fromServer500 = finalizeError(server500WithBody, {
+            method: 'POST',
+            headers: {},
+            dispatched: true,
+            errorMapper: (err) => err.with({ outcome: 'succeeded', reason: 'ALREADY_COMMITTED' }),
+        });
+
+        expect({
+            timeoutOutcome: fromTimeout.error.outcome,
+            timeoutRetryable: fromTimeout.error.retryable,
+            server500Outcome: fromServer500.error.outcome,
+            server500Reason: fromServer500.error.reason,
+        }).toEqual({
+            timeoutOutcome: 'unknown',
+            timeoutRetryable: false,
+            server500Outcome: 'succeeded',
+            server500Reason: 'ALREADY_COMMITTED',
+        });
+    });
 });

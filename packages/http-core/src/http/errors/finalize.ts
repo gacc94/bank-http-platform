@@ -19,13 +19,22 @@ export interface ErrorPipelineContext {
 }
 
 /**
- * Allows `errorMapper` to strictly refine `outcome` toward greater safety
- * (e.g. `409 DUPLICATE_REQUEST` refined from `'rejected'` to `'succeeded'`, or
- * `'unknown'` refined to `'succeeded'`), while preventing mappers from ever
- * weakening execution safety (never downgrading `'succeeded'` / `'not_sent'`,
- * and never turning `'unknown'` into `'rejected'` or `'not_sent'`).
+ * Allows `errorMapper` to refine `outcome` only when domain/server evidence
+ * justifies it, while preventing mappers from ever weakening execution safety:
+ *
+ * - `'succeeded'` and `'not_sent'` are strictly immutable.
+ * - `'unknown'` may only be refined to `'succeeded'` when `hasServerEvidence`
+ *   (`status !== undefined`, e.g. a `500` whose body confirms commit) — never
+ *   on a network drop or timeout with no server response, and never downgraded
+ *   to `'rejected'` or `'not_sent'`.
+ * - `'rejected'` may be refined to `'succeeded'` (e.g. `409 DUPLICATE_REQUEST`)
+ *   or conservative `'unknown'`, never back to `'not_sent'`.
  */
-function canRefineOutcome(from: HttpErrorOutcome | undefined, to: HttpErrorOutcome | undefined): boolean {
+function canRefineOutcome(
+    from: HttpErrorOutcome | undefined,
+    to: HttpErrorOutcome | undefined,
+    hasServerEvidence: boolean,
+): boolean {
     if (to === undefined) {
         return false;
     }
@@ -36,7 +45,7 @@ function canRefineOutcome(from: HttpErrorOutcome | undefined, to: HttpErrorOutco
         return false;
     }
     if (from === 'unknown') {
-        return to === 'succeeded';
+        return to === 'succeeded' && hasServerEvidence;
     }
     // from === 'rejected': allow domain refinement to `'succeeded'` (e.g. 409 already processed)
     // or conservative `'unknown'`, never back to `'not_sent'`.
@@ -107,13 +116,16 @@ export function finalizeError(error: unknown, ctx: ErrorPipelineContext): Finali
     }
 
     // Re-enforce authoritative banking invariants after user-provided `errorMapper`:
-    // a mapper may customize `message` / `reason` and monotonically refine `outcome`
-    // toward greater safety (e.g. `409 DUPLICATE_REQUEST` -> `'succeeded'`), but must
-    // never weaken a known server `outcome`, lose `serverRequestId`, or flip
-    // `retryable` back to `true` on an unsafe non-idempotent / succeeded / not-sent error.
+    // a mapper may customize `message` / `reason` and refine `outcome` only when
+    // domain/server evidence permits (e.g. `409 DUPLICATE_REQUEST` -> `'succeeded'`),
+    // never weakening a known server `outcome`, fabricating `'succeeded'` without a
+    // server response, losing `serverRequestId`, or flipping `retryable` back to `true`
+    // on an unsafe non-idempotent / succeeded / not-sent error.
     let hardened = mapped;
+    const hasServerEvidence = safeNormalized.status !== undefined;
     const needsOutcomeRestore =
-        safeNormalized.outcome !== undefined && !canRefineOutcome(safeNormalized.outcome, hardened.outcome);
+        safeNormalized.outcome !== undefined &&
+        !canRefineOutcome(safeNormalized.outcome, hardened.outcome, hasServerEvidence);
     const needsServerIdRestore = safeNormalized.serverRequestId !== undefined && hardened.serverRequestId === undefined;
     if (needsOutcomeRestore || needsServerIdRestore) {
         hardened = hardened.with({
