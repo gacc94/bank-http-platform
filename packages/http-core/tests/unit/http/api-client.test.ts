@@ -1073,4 +1073,89 @@ describe('createApiClient', () => {
             durationMs: expect.any(Number),
         });
     });
+
+    it('preserves relative baseUrl without duplicating prefix when an interceptor appends query params', async () => {
+        const transport = okTransport({ items: [] });
+        const client = createApiClient({
+            baseUrl: '/api',
+            interceptors: [(req, next) => next({ ...req, url: `${req.url}?v=2` })],
+            transport,
+        });
+
+        await client.get('/accounts');
+
+        expect((transport.send as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.url).toBe('/api/accounts?v=2');
+    });
+
+    it('deduplicates headers case-insensitively after interceptors override them with different casing', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            headers: { authorization: 'Bearer old', 'x-correlation-id': 'corr-old' },
+            interceptors: [
+                (req, next) =>
+                    next({
+                        ...req,
+                        headers: {
+                            ...req.headers,
+                            Authorization: 'Bearer refreshed',
+                            'X-Correlation-Id': 'corr-new',
+                        },
+                    }),
+            ],
+            transport,
+        });
+
+        const res = await client.get('/accounts');
+
+        expect({
+            sentHeaders: (transport.send as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.headers,
+            correlationId: res.correlationId,
+        }).toEqual({
+            sentHeaders: {
+                Accept: 'application/json',
+                Authorization: 'Bearer refreshed',
+                'X-Correlation-Id': 'corr-new',
+            },
+            correlationId: 'corr-new',
+        });
+    });
+
+    it('fails fast at createApiClient() when allowedOrigins contains a malformed entry', () => {
+        const malformedOrigins = ['bank.internal'];
+
+        const act = () =>
+            createApiClient({
+                baseUrl: 'http://bank.local/api',
+                allowedOrigins: malformedOrigins,
+                transport: okTransport(),
+            });
+
+        expect(act).toThrow('Invalid allowedOrigins entry');
+    });
+
+    it('rejects embedded credentials in request URLs without leaking credentials or query PII to error.message or onError context', async () => {
+        const onError =
+            vi.fn<(error: HttpError, context?: { method: string; url: string; durationMs: number }) => void>();
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport,
+            onError,
+        });
+
+        const error = await client
+            .get('http://alice:supersecret@bank.local/api/accounts?dni=12345678')
+            .catch((err: unknown) => err);
+
+        expect({
+            sendCalls: (transport.send as ReturnType<typeof vi.fn>).mock.calls.length,
+            messageContainsSecret: error instanceof Error && /alice|supersecret|12345678/.test(error.message),
+            telemetryUrl: onError.mock.calls[0]?.[1]?.url,
+        }).toEqual({
+            sendCalls: 0,
+            messageContainsSecret: false,
+            telemetryUrl: 'http://bank.local/api/accounts',
+        });
+    });
 });

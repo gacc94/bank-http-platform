@@ -6,9 +6,15 @@ export interface BuildRequestUrlOptions {
     /**
      * Explicit allowlist of origins (e.g. `['https://auth.bank.internal']`)
      * permitted when a request passes an absolute URL whose origin differs from
-     * `baseUrl` (or `location.origin`).
+     * `baseUrl` (or `location.origin`). Every entry must be a valid `http(s)` URL.
      */
     readonly allowedOrigins?: readonly string[];
+    /**
+     * When `true`, treats `path` as already joined with `baseUrl` (e.g. when
+     * re-validating a URL mutated by an interceptor) so relative `baseUrl`
+     * prefixes are not duplicated while keeping every security check active.
+     */
+    readonly preResolved?: boolean;
 }
 
 const HTTP_SCHEME_RE = /^https?:\/\//i;
@@ -27,15 +33,21 @@ const SYNTHETIC_RELATIVE_ORIGIN = 'http://relative.invalid';
 export function encodePath(strings: TemplateStringsArray, ...values: readonly (string | number | boolean)[]): string {
     let result = strings[0] ?? '';
     for (let i = 0; i < values.length; i += 1) {
-        result += encodeURIComponent(String(values[i])) + (strings[i + 1] ?? '');
+        const segment = String(values[i]);
+        if (segment.length === 0 || segment === '.' || segment === '..') {
+            throw new TypeError(
+                'Invalid path segment in encodePath: empty segments and dot-segments ("." / "..") are not allowed.',
+            );
+        }
+        result += encodeURIComponent(segment) + (strings[i + 1] ?? '');
     }
     return result;
 }
 
 /**
  * Normalizes a request path into a canonical leading-slash route key
- * (e.g. `accounts/` -> `/accounts`), used as the default loading and cache
- * identity so consumers do not need to repeat manual keys.
+ * (e.g. `accounts/` -> `/accounts`), used as the default loading key and base
+ * route prefix for cache invalidation.
  */
 export function normalizeRoutePath(path: string): string {
     if (HTTP_SCHEME_RE.test(path)) {
@@ -46,7 +58,8 @@ export function normalizeRoutePath(path: string): string {
         }
     }
 
-    const [withoutQuery = ''] = path.split('?');
+    const withoutFragment = path.split('#')[0] ?? '';
+    const [withoutQuery = ''] = withoutFragment.split('?');
     const trimmed = withoutQuery.replace(/^\/+|\/+$/g, '');
     return trimmed ? `/${trimmed}` : '/';
 }
@@ -72,19 +85,17 @@ export function buildRequestUrl(
     options?: BuildRequestUrlOptions,
 ): string {
     if (path.startsWith('//') || path.includes('\\')) {
-        throw new TypeError(`Unsafe request path "${path}": protocol-relative paths and backslashes are not allowed.`);
+        throw new TypeError('Unsafe request path: protocol-relative paths and backslashes are not allowed.');
     }
 
     const isAbsolute = HTTP_SCHEME_RE.test(path);
     if (!isAbsolute && ANY_SCHEME_RE.test(path)) {
-        throw new TypeError(
-            `Unsupported request URL scheme in "${path}". Only http(s) and relative paths are allowed.`,
-        );
+        throw new TypeError('Unsupported request URL scheme. Only http(s) and relative paths are allowed.');
     }
 
     const rawPathname = extractRawPathname(path, isAbsolute);
     if (hasDotTraversalSegment(rawPathname)) {
-        throw new TypeError(`Path traversal segment ("..") is not allowed in request path "${path}".`);
+        throw new TypeError('Path traversal segment ("..") is not allowed in request path.');
     }
 
     const hasAbsoluteBase = Boolean(baseUrl && HTTP_SCHEME_RE.test(baseUrl));
@@ -109,7 +120,10 @@ export function buildRequestUrl(
         try {
             resolved = new URL(path);
         } catch {
-            throw new TypeError(`Invalid absolute request URL "${path}".`);
+            throw new TypeError('Invalid absolute request URL.');
+        }
+        if (resolved.username || resolved.password) {
+            throw new TypeError('Absolute request URLs with embedded credentials are not allowed.');
         }
         if (!permittedOrigins.has(resolved.origin)) {
             throw new TypeError(
@@ -118,26 +132,34 @@ export function buildRequestUrl(
         }
     } else {
         const cleanPath = path.replace(/^\/+/, '');
-        const joinedRelative = basePrefix
-            ? cleanPath
-                ? `${basePrefix}/${cleanPath}`
-                : basePrefix
-            : path.startsWith('/')
-              ? path
-              : `/${path}`;
+        const joinedRelative = options?.preResolved
+            ? path.startsWith('/')
+                ? path
+                : `/${path}`
+            : basePrefix
+              ? cleanPath
+                  ? `${basePrefix}/${cleanPath}`
+                  : basePrefix
+              : path.startsWith('/')
+                ? path
+                : `/${path}`;
 
         try {
             resolved = new URL(joinedRelative, `${referenceOrigin}/`);
         } catch {
-            throw new TypeError(`Invalid request path "${path}".`);
+            throw new TypeError('Invalid request path.');
+        }
+
+        if (resolved.username || resolved.password) {
+            throw new TypeError('Request URLs with embedded credentials are not allowed.');
         }
 
         if (resolved.origin !== referenceOrigin) {
-            throw new TypeError(`Resolved request origin "${resolved.origin}" escaped expected base origin.`);
+            throw new TypeError('Resolved request origin escaped expected base origin.');
         }
 
         if (basePrefix && resolved.pathname !== basePrefix && !resolved.pathname.startsWith(`${basePrefix}/`)) {
-            throw new TypeError(`Resolved request path "${resolved.pathname}" escaped base path "${basePrefix}".`);
+            throw new TypeError(`Resolved request path escaped base path "${basePrefix}".`);
         }
     }
 
@@ -196,12 +218,33 @@ function getBrowserPageOrigin(): string | undefined {
     return undefined;
 }
 
-function parseOriginOrThrow(value: string, label: string): string {
-    try {
-        return new URL(value).origin;
-    } catch {
-        throw new TypeError(`Invalid ${label} "${value}".`);
+/**
+ * Validates that every configured `allowedOrigins` entry is a well-formed
+ * `http(s)` origin URL, failing fast on configuration typos.
+ */
+export function assertValidAllowedOrigins(allowedOrigins: readonly string[] | undefined): void {
+    if (!allowedOrigins) {
+        return;
     }
+    for (const entry of allowedOrigins) {
+        parseOriginOrThrow(entry, 'allowedOrigins entry');
+    }
+}
+
+function parseOriginOrThrow(value: string, label: string): string {
+    if (!HTTP_SCHEME_RE.test(value)) {
+        throw new TypeError(`Invalid ${label}: expected an absolute http(s) URL.`);
+    }
+    let parsed: URL;
+    try {
+        parsed = new URL(value);
+    } catch {
+        throw new TypeError(`Invalid ${label}: expected an absolute http(s) URL.`);
+    }
+    if (parsed.username || parsed.password) {
+        throw new TypeError(`Invalid ${label}: embedded credentials are not allowed.`);
+    }
+    return parsed.origin;
 }
 
 function buildPermittedOrigins(
@@ -214,11 +257,7 @@ function buildPermittedOrigins(
     }
     if (allowedOrigins) {
         for (const entry of allowedOrigins) {
-            try {
-                permitted.add(new URL(entry).origin);
-            } catch {
-                // Ignore malformed entries in allowlist.
-            }
+            permitted.add(parseOriginOrThrow(entry, 'allowedOrigins entry'));
         }
     }
     return permitted;

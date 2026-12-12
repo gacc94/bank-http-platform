@@ -292,6 +292,20 @@ describe('FetchTransport', () => {
         });
     });
 
+    it('rejects malformed headers (such as CRLF injection) as non-retryable UNKNOWN_ERROR without calling fetch', async () => {
+        const fetchMock = vi.fn<typeof fetch>();
+        const transport = new FetchTransport(fetchMock);
+
+        const error = await transport
+            .send(createRequest({ headers: { 'X-Custom': 'ok\r\nX-Injected: evil' } }))
+            .catch((err: unknown) => err);
+
+        expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'UNKNOWN_ERROR', retryable: false }),
+            fetchCalls: 0,
+        });
+    });
+
     it('throws retryable NETWORK_ERROR when fetch rejects with a network failure', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'));
         const transport = new FetchTransport(fetchMock);

@@ -110,6 +110,21 @@ export class FetchTransport implements HttpTransport {
                 }
             }
 
+            try {
+                // Validate RFC 9110 header names/values up front so malformed headers
+                // (e.g. CRLF injection) fail as non-retryable UNKNOWN_ERROR instead of
+                // being misclassified as retryable NETWORK_ERROR when fetch rejects.
+                assertValidHeaders(headers);
+            } catch (cause) {
+                throw new HttpError({
+                    code: 'UNKNOWN_ERROR',
+                    message: 'Invalid HTTP request headers',
+                    correlationId: request.correlationId,
+                    retryable: false,
+                    cause,
+                });
+            }
+
             const init: FetchRequestInitWithDuplex = {
                 method: request.method,
                 headers,
@@ -173,6 +188,10 @@ export class FetchTransport implements HttpTransport {
             request.signal?.removeEventListener('abort', onExternalAbort);
         }
     }
+}
+
+function assertValidHeaders(headers: Record<string, string>): Headers {
+    return new Headers(headers);
 }
 
 async function parseResponseBody(

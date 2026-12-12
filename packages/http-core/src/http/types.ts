@@ -148,10 +148,10 @@ export interface HttpClientConfig {
     /** Base URL prepended to relative paths (e.g. `http://localhost:3001/api`). */
     baseUrl?: string;
     /**
-     * Additional origins permitted when passing absolute URLs to requests.
-     * When `baseUrl` is configured, absolute URLs pointing to any origin outside
-     * `baseUrl`'s origin and `allowedOrigins` are rejected to prevent credential
-     * or auth header leakage.
+     * Additional `http(s)` origins permitted when passing absolute URLs to requests.
+     * Enforced deny-by-default on every request (matching `baseUrl`'s origin,
+     * `location.origin` when no absolute `baseUrl` is configured, or entries in
+     * `allowedOrigins`) to prevent credential or auth header leakage.
      */
     allowedOrigins?: readonly string[];
     /** Default headers applied to every request (overridable per call). */

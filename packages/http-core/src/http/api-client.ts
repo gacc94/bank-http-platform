@@ -1,5 +1,5 @@
 import { getHeaderCaseInsensitive, hasHeaderCaseInsensitive, mergeHeaders } from '../utils/headers';
-import { buildRequestUrl, normalizeRoutePath } from '../utils/url';
+import { assertValidAllowedOrigins, buildRequestUrl, normalizeRoutePath } from '../utils/url';
 import { createHttpStatusError, HttpError, isHttpError, normalizeUnknownError } from './errors';
 import { InterceptorManager, runInterceptorPipeline } from './interceptors';
 import { LoadingManager } from './loading-manager';
@@ -65,6 +65,7 @@ function generateStrictIdempotencyKey(): string {
  * and error policies on the same page).
  */
 export function createApiClient(config: HttpClientConfig = {}): ApiClient {
+    assertValidAllowedOrigins(config.allowedOrigins);
     const transport = config.transport ?? new FetchTransport();
     const loading = new LoadingManager({ onListenerError: config.onListenerError });
     const readonlyLoading = loading.asReadonly();
@@ -169,26 +170,32 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 interceptors.snapshot(),
                 initialRequest,
                 async (finalRequest) => {
-                    // Re-validate URL if an interceptor rewrote it so allowedOrigins and
-                    // scheme/traversal guards cannot be bypassed inside the middleware chain.
+                    // Re-validate URL if an interceptor rewrote it (`preResolved: true`
+                    // avoids re-prefixing relative `baseUrl` values while still enforcing
+                    // allowedOrigins, scheme, credential, traversal, and base-path guards).
                     const validatedUrl =
                         finalRequest.url === resolvedUrl
                             ? finalRequest.url
                             : buildRequestUrl(config.baseUrl, finalRequest.url, undefined, {
                                   allowedOrigins: config.allowedOrigins,
+                                  preResolved: true,
                               });
+                    // Re-normalize headers case-insensitively so interceptors mutating
+                    // `{ ...req.headers, Authorization: ... }` never emit duplicate casings.
+                    const normalizedHeaders = mergeHeaders(finalRequest.headers);
                     lastMethod = finalRequest.method;
                     lastUrl = validatedUrl;
-                    lastHeaders = finalRequest.headers;
+                    lastHeaders = normalizedHeaders;
 
                     const effectiveCorrelationId =
-                        getHeaderCaseInsensitive(finalRequest.headers, 'x-correlation-id') ??
-                        finalRequest.correlationId;
+                        getHeaderCaseInsensitive(normalizedHeaders, 'x-correlation-id') ?? finalRequest.correlationId;
                     correlationId = effectiveCorrelationId;
-                    const requestWithId: NormalizedRequest =
-                        effectiveCorrelationId === finalRequest.correlationId && validatedUrl === finalRequest.url
-                            ? finalRequest
-                            : { ...finalRequest, url: validatedUrl, correlationId: effectiveCorrelationId };
+                    const requestWithId: NormalizedRequest = {
+                        ...finalRequest,
+                        url: validatedUrl,
+                        headers: normalizedHeaders,
+                        correlationId: effectiveCorrelationId,
+                    };
 
                     let raw: RawResponse;
                     try {

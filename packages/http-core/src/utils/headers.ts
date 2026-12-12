@@ -1,9 +1,12 @@
 /**
  * Merges HTTP header maps case-insensitively (per RFC 9110): later maps replace
  * earlier entries regardless of casing (e.g. `authorization` overrides `Authorization`)
- * instead of sending duplicate headers with different capitalization.
+ * instead of sending duplicate headers with different capitalization. Entries set to
+ * `undefined` remove any previously registered header with the same name.
  */
-export function mergeHeaders(...sources: ReadonlyArray<Record<string, string> | undefined>): Record<string, string> {
+export function mergeHeaders(
+    ...sources: ReadonlyArray<Record<string, string | undefined> | undefined>
+): Record<string, string> {
     const entries = new Map<string, readonly [string, string]>();
 
     for (const source of sources) {
@@ -11,7 +14,12 @@ export function mergeHeaders(...sources: ReadonlyArray<Record<string, string> | 
             continue;
         }
         for (const [name, value] of Object.entries(source)) {
-            entries.set(name.toLowerCase(), [name, value]);
+            const normalizedName = name.toLowerCase();
+            if (value === undefined) {
+                entries.delete(normalizedName);
+            } else {
+                entries.set(normalizedName, [name, value]);
+            }
         }
     }
 

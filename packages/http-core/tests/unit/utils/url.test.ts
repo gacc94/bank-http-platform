@@ -10,6 +10,12 @@ describe('encodePath', () => {
 
         expect(safe).toBe('/accounts/..%2Fadmin%3Frole%3Dsuper/details');
     });
+
+    it.each(['', '.', '..'])('throws TypeError for unsafe or empty segment %j', (invalidSegment) => {
+        const act = () => encodePath`/movements/${invalidSegment}`;
+
+        expect(act).toThrow(TypeError);
+    });
 });
 
 describe('normalizeRoutePath', () => {
@@ -23,12 +29,20 @@ describe('normalizeRoutePath', () => {
         expect(normalized).toBe(expected);
     });
 
-    it('strips query parameters when deriving a canonical route key', () => {
-        const pathWithQuery = '/accounts/123?delay=200&fail=500';
+    it('strips query parameters and fragments when deriving a canonical route key', () => {
+        const pathWithQueryAndFragment = '/accounts/123?delay=200&fail=500#details';
 
-        const normalized = normalizeRoutePath(pathWithQuery);
+        const normalized = normalizeRoutePath(pathWithQueryAndFragment);
 
         expect(normalized).toBe('/accounts/123');
+    });
+
+    it('strips fragments from relative paths without query strings', () => {
+        const pathWithFragment = '/clients#profile';
+
+        const normalized = normalizeRoutePath(pathWithFragment);
+
+        expect(normalized).toBe('/clients');
     });
 
     it('extracts normalized pathname from absolute HTTP URLs', () => {
@@ -145,5 +159,52 @@ describe('buildRequestUrl', () => {
         const act = () => buildRequestUrl('http://localhost:3001/api', unsafeScheme);
 
         expect(act).toThrow('Unsupported request URL scheme');
+    });
+
+    it('validates pre-resolved relative URLs without duplicating baseUrl prefix while still blocking escapes', () => {
+        const baseUrl = '/api';
+
+        const valid = buildRequestUrl(baseUrl, '/api/accounts?v=2', undefined, { preResolved: true });
+        let threwOnEscape = false;
+        try {
+            buildRequestUrl(baseUrl, '/admin', undefined, { preResolved: true });
+        } catch {
+            threwOnEscape = true;
+        }
+
+        expect({ valid, threwOnEscape }).toEqual({
+            valid: '/api/accounts?v=2',
+            threwOnEscape: true,
+        });
+    });
+
+    it('rejects absolute URLs containing embedded credentials even on an allowed origin', () => {
+        const credentialedUrl = 'http://user:pass@localhost:3001/api/accounts';
+
+        const act = () => buildRequestUrl('http://localhost:3001/api', credentialedUrl);
+
+        expect(act).toThrow('embedded credentials');
+    });
+
+    it('omits raw query parameters and PII from validation error messages', () => {
+        let message = '';
+        try {
+            buildRequestUrl('http://localhost:3001/api', '/clients/../admin?dni=12345678');
+        } catch (error) {
+            message = error instanceof Error ? error.message : '';
+        }
+
+        expect(message.includes('12345678')).toBe(false);
+    });
+
+    it('throws TypeError when allowedOrigins contains a malformed entry without scheme', () => {
+        const malformedOrigins = ['bank.internal'];
+
+        const act = () =>
+            buildRequestUrl('http://localhost:3001/api', '/accounts', undefined, {
+                allowedOrigins: malformedOrigins,
+            });
+
+        expect(act).toThrow('Invalid allowedOrigins entry');
     });
 });

@@ -38,6 +38,15 @@ describe('mergeHeaders', () => {
             value: 'custom-value',
         });
     });
+
+    it('removes previously set headers case-insensitively when overridden with undefined', () => {
+        const base = { Accept: 'application/json', Authorization: 'Bearer secret' };
+        const override: Record<string, string | undefined> = { authorization: undefined };
+
+        const merged = mergeHeaders(base, override);
+
+        expect(merged).toEqual({ Accept: 'application/json' });
+    });
 });
 
 describe('hasHeaderCaseInsensitive', () => {
