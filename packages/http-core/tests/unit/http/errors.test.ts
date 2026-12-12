@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createParseError } from '../../../src/http/errors';
 import {
     HttpError,
     composeErrorHandlers,
     composeErrorMappers,
     createHttpStatusError,
+    createParseError,
+    createRequestError,
     extractErrorMessage,
+    finalizeError,
+    isAuthError,
     isHttpError,
+    isValidationError,
     normalizeUnknownError,
 } from '../../../src/index';
 
@@ -43,14 +47,17 @@ describe('isHttpError', () => {
         expect(result).toBe(false);
     });
 
-    it('creates an immutable updated copy via error.with() preserving metadata and cause', () => {
+    it('creates an immutable updated copy via error.with() preserving metadata, stack, and cause', () => {
         const rootCause = new Error('upstream timeout');
         const original = new HttpError({
             code: 'HTTP_SERVER_ERROR',
             status: 503,
+            outcome: 'rejected',
+            reason: 'UPSTREAM_MAINTENANCE',
             message: 'Service Unavailable',
             details: { region: 'pe-1' },
             correlationId: 'corr-503',
+            serverRequestId: 'srv-503',
             retryable: true,
             cause: rootCause,
         });
@@ -62,31 +69,64 @@ describe('isHttpError', () => {
             isHttpError: isHttpError(mapped),
             code: mapped.code,
             status: mapped.status,
+            outcome: mapped.outcome,
+            reason: mapped.reason,
             message: mapped.message,
             details: mapped.details,
             correlationId: mapped.correlationId,
+            serverRequestId: mapped.serverRequestId,
             retryable: mapped.retryable,
             cause: mapped.cause,
+            stackPreserved: mapped.stack === original.stack,
         }).toEqual({
             isDistinctInstance: true,
             isHttpError: true,
             code: 'HTTP_SERVER_ERROR',
             status: 503,
+            outcome: 'rejected',
+            reason: 'UPSTREAM_MAINTENANCE',
             message: 'Servicio temporalmente no disponible',
             details: { region: 'pe-1' },
             correlationId: 'corr-503',
+            serverRequestId: 'srv-503',
             retryable: true,
             cause: rootCause,
+            stackPreserved: true,
         });
     });
 
-    it('serializes to log-safe JSON via toJSON() including message and omitting raw details', () => {
+    it('defines details as non-enumerable so loggers copying enumerable keys never leak raw backend payloads', () => {
+        const error = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            message: 'Validation failed',
+            details: { customerDni: '12345678', accountNumber: '191-00001234' },
+        });
+
+        const keys = Object.keys(error);
+        const copied = { ...error } as Record<string, unknown>;
+
+        expect({
+            inObjectKeys: keys.includes('details'),
+            inSpreadCopy: 'details' in copied,
+            directlyReadable: error.details,
+        }).toEqual({
+            inObjectKeys: false,
+            inSpreadCopy: false,
+            directlyReadable: { customerDni: '12345678', accountNumber: '191-00001234' },
+        });
+    });
+
+    it('serializes to log-safe JSON via toJSON() including outcome, reason, and serverRequestId while omitting raw details', () => {
         const error = new HttpError({
             code: 'HTTP_SERVER_ERROR',
             status: 503,
+            outcome: 'rejected',
+            reason: 'CORE_UNAVAILABLE',
             message: 'HTTP request failed with status 503',
             details: { sql: 'ORA-00942', customerDni: '12345678' },
             correlationId: 'corr-json-1',
+            serverRequestId: 'srv-trace-9',
             retryable: true,
             retryAfterMs: 2_000,
             cause: new Error('internal stack'),
@@ -98,10 +138,41 @@ describe('isHttpError', () => {
             name: 'HttpError',
             code: 'HTTP_SERVER_ERROR',
             status: 503,
+            outcome: 'rejected',
+            reason: 'CORE_UNAVAILABLE',
             message: 'HTTP request failed with status 503',
             correlationId: 'corr-json-1',
+            serverRequestId: 'srv-trace-9',
             retryable: true,
             retryAfterMs: 2_000,
+        });
+    });
+
+    it('identifies auth (401/403) and validation (400/422) errors via type-guard helpers', () => {
+        const e401 = new HttpError({ code: 'HTTP_CLIENT_ERROR', status: 401, message: 'Unauthorized' });
+        const e403 = new HttpError({ code: 'HTTP_CLIENT_ERROR', status: 403, message: 'Forbidden' });
+        const e400 = new HttpError({ code: 'HTTP_CLIENT_ERROR', status: 400, message: 'Bad Request' });
+        const e422 = new HttpError({ code: 'HTTP_CLIENT_ERROR', status: 422, message: 'Unprocessable' });
+        const e500 = new HttpError({ code: 'HTTP_SERVER_ERROR', status: 500, message: 'Server error' });
+
+        const checks = {
+            auth401: isAuthError(e401),
+            auth403: isAuthError(e403),
+            auth400: isAuthError(e400),
+            authRaw: isAuthError(new Error('401')),
+            val400: isValidationError(e400),
+            val422: isValidationError(e422),
+            val500: isValidationError(e500),
+        };
+
+        expect(checks).toEqual({
+            auth401: true,
+            auth403: true,
+            auth400: false,
+            authRaw: false,
+            val400: true,
+            val422: true,
+            val500: false,
         });
     });
 });
@@ -341,6 +412,82 @@ describe('createHttpStatusError', () => {
 
         expect(error.retryAfterMs).toBeUndefined();
     });
+
+    it('captures serverRequestId from X-Request-Id, X-Trace-Id, or traceparent headers', () => {
+        const fromRequestId = createHttpStatusError(
+            { status: 400, ok: false, headers: new Headers({ 'X-Request-Id': 'req-srv-1' }), data: null },
+            'corr-1',
+        );
+        const fromTraceId = createHttpStatusError(
+            { status: 502, ok: false, headers: new Headers({ 'X-Trace-Id': 'trace-2' }), data: null },
+            'corr-2',
+        );
+        const fromTraceparent = createHttpStatusError(
+            {
+                status: 500,
+                ok: false,
+                headers: new Headers({ traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' }),
+                data: null,
+            },
+            'corr-3',
+        );
+
+        expect({
+            fromRequestId: fromRequestId.serverRequestId,
+            fromTraceId: fromTraceId.serverRequestId,
+            fromTraceparent: fromTraceparent.serverRequestId,
+        }).toEqual({
+            fromRequestId: 'req-srv-1',
+            fromTraceId: 'trace-2',
+            fromTraceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        });
+    });
+
+    it('classifies outcome as unknown for ambiguous statuses (408/500/502/504) and rejected for deterministic ones', () => {
+        const outcomes = {
+            s400: createHttpStatusError({ status: 400, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s422: createHttpStatusError({ status: 422, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s408: createHttpStatusError({ status: 408, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s500: createHttpStatusError({ status: 500, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s502: createHttpStatusError({ status: 502, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s503: createHttpStatusError({ status: 503, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s504: createHttpStatusError({ status: 504, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+        };
+
+        expect(outcomes).toEqual({
+            s400: 'rejected',
+            s422: 'rejected',
+            s408: 'unknown',
+            s500: 'unknown',
+            s502: 'unknown',
+            s503: 'rejected',
+            s504: 'unknown',
+        });
+    });
+});
+
+describe('createRequestError', () => {
+    it('wraps client-side request validation failures into non-retryable REQUEST_ERROR with outcome not_sent', () => {
+        const cause = new TypeError('Path traversal segment ("..") is not allowed in request path.');
+
+        const error = createRequestError(cause, { correlationId: 'corr-req-err' });
+
+        expect({
+            code: error.code,
+            outcome: error.outcome,
+            retryable: error.retryable,
+            message: error.message,
+            correlationId: error.correlationId,
+            cause: error.cause,
+        }).toEqual({
+            code: 'REQUEST_ERROR',
+            outcome: 'not_sent',
+            retryable: false,
+            message: 'Path traversal segment ("..") is not allowed in request path.',
+            correlationId: 'corr-req-err',
+            cause,
+        });
+    });
 });
 
 describe('normalizeUnknownError', () => {
@@ -386,8 +533,8 @@ describe('normalizeUnknownError', () => {
         });
     });
 
-    it('wraps native Error instances into UNKNOWN_ERROR preserving message and cause', () => {
-        const cause = new Error('Socket reset');
+    it('wraps native Error instances into UNKNOWN_ERROR with a generic message while preserving cause', () => {
+        const cause = new Error('refresh failed: invalid_grant');
 
         const normalized = normalizeUnknownError(cause, 'corr-1');
 
@@ -400,7 +547,7 @@ describe('normalizeUnknownError', () => {
         }).toEqual({
             code: 'UNKNOWN_ERROR',
             retryable: false,
-            message: 'Socket reset',
+            message: 'Unexpected HTTP error',
             correlationId: 'corr-1',
             cause,
         });
@@ -446,6 +593,34 @@ describe('composeErrorMappers', () => {
 
         expect(result?.message).toBe('[DOMAIN] Failure (mapped)');
     });
+
+    it('isolates individual throwing mappers so earlier mappings survive and subsequent mappers still run', () => {
+        const mapperErrors: unknown[] = [];
+        const boom = new Error('second mapper crashed');
+        const composed = composeErrorMappers(
+            [
+                (error) => error.with({ reason: 'INSUFFICIENT_FUNDS' }),
+                () => {
+                    throw boom;
+                },
+                (error) => error.with({ message: `Friendly: ${error.reason}` }),
+            ],
+            { onMapperError: (err) => void mapperErrors.push(err) },
+        );
+        const input = new HttpError({ code: 'HTTP_CLIENT_ERROR', status: 422, message: 'Raw' });
+
+        const result = composed?.(input);
+
+        expect({
+            reason: result?.reason,
+            message: result?.message,
+            mapperErrors,
+        }).toEqual({
+            reason: 'INSUFFICIENT_FUNDS',
+            message: 'Friendly: INSUFFICIENT_FUNDS',
+            mapperErrors: [boom],
+        });
+    });
 });
 
 describe('composeErrorHandlers', () => {
@@ -455,7 +630,7 @@ describe('composeErrorHandlers', () => {
         expect(composed).toBeUndefined();
     });
 
-    it('runs all error handlers sequentially while isolating synchronous and async failures', async () => {
+    it('runs all error handlers concurrently while isolating synchronous and async failures', async () => {
         const events: string[] = [];
         const composed = composeErrorHandlers([
             () => {
@@ -464,6 +639,8 @@ describe('composeErrorHandlers', () => {
             },
             vi.fn<(error: HttpError) => Promise<void>>(async (error) => {
                 events.push(`async:${error.status}`);
+                await new Promise((resolve) => setTimeout(resolve, 25));
+                events.push('slow-finished');
                 throw new Error('async observer failure');
             }),
             vi.fn<(error: HttpError) => void>((error) => {
@@ -474,7 +651,7 @@ describe('composeErrorHandlers', () => {
 
         await composed?.(input);
 
-        expect(events).toEqual(['first', 'async:401', 'third:Expired']);
+        expect(events).toEqual(['first', 'async:401', 'third:Expired', 'slow-finished']);
     });
 
     it('forwards optional HttpErrorContext to every composed error handler', async () => {
@@ -490,23 +667,31 @@ describe('composeErrorHandlers', () => {
 });
 
 describe('createParseError', () => {
-    it('wraps raw parser exceptions into non-retryable PARSE_ERROR preserving status, correlationId, and cause', () => {
-        const cause = new Error('Expected string for accountId');
+    it('wraps raw parser exceptions into non-retryable PARSE_ERROR with generic message, outcome succeeded, and cause', () => {
+        const cause = new Error('[{"code":"invalid_type","path":["balance"]}]');
 
-        const error = createParseError(cause, { status: 200, correlationId: 'corr-parse-1' });
+        const error = createParseError(cause, {
+            status: 201,
+            correlationId: 'corr-parse-1',
+            serverRequestId: 'srv-parse-1',
+        });
 
         expect({
             code: error.code,
             status: error.status,
+            outcome: error.outcome,
             correlationId: error.correlationId,
+            serverRequestId: error.serverRequestId,
             message: error.message,
             retryable: error.retryable,
             cause: error.cause,
         }).toEqual({
             code: 'PARSE_ERROR',
-            status: 200,
+            status: 201,
+            outcome: 'succeeded',
             correlationId: 'corr-parse-1',
-            message: 'Expected string for accountId',
+            serverRequestId: 'srv-parse-1',
+            message: 'Invalid response format',
             retryable: false,
             cause,
         });
@@ -522,5 +707,153 @@ describe('createParseError', () => {
         const result = createParseError(existing, { status: 200, correlationId: 'corr-ignored' });
 
         expect(result).toBe(existing);
+    });
+});
+
+describe('finalizeError', () => {
+    it('re-enforces non-retryable safety and authoritative outcome after errorMapper runs', () => {
+        const raw = new HttpError({
+            code: 'TIMEOUT_ERROR',
+            outcome: 'unknown',
+            message: 'Timed out',
+            retryable: true,
+        });
+
+        const result = finalizeError(raw, {
+            method: 'POST',
+            headers: {},
+            correlationId: 'corr-fin-1',
+            dispatched: true,
+            errorMapper: (err) => err.with({ message: 'Mapped', retryable: true, outcome: 'rejected' }),
+        });
+
+        expect({
+            retryable: result.error.retryable,
+            outcome: result.error.outcome,
+            message: result.error.message,
+        }).toEqual({
+            retryable: false,
+            outcome: 'unknown',
+            message: 'Mapped',
+        });
+    });
+
+    it('evaluates wasAborted from the original normalized error before errorMapper can alter its code', () => {
+        const aborted = new HttpError({
+            code: 'ABORTED_ERROR',
+            outcome: 'not_sent',
+            message: 'Cancelled',
+            retryable: false,
+        });
+
+        const result = finalizeError(aborted, {
+            method: 'GET',
+            headers: {},
+            correlationId: 'corr-fin-2',
+            dispatched: false,
+            errorMapper: (err) => err.with({ code: 'UNKNOWN_ERROR', message: 'Reclassified' }),
+        });
+
+        expect({ wasAborted: result.wasAborted, mappedCode: result.error.code }).toEqual({
+            wasAborted: true,
+            mappedCode: 'UNKNOWN_ERROR',
+        });
+    });
+
+    it('captures mapperError from a failing composed mapper while preserving sibling mapper output', () => {
+        const boom = new Error('mapper bug');
+        const composed = composeErrorMappers([
+            (err) => err.with({ reason: 'DAILY_LIMIT_EXCEEDED' }),
+            () => {
+                throw boom;
+            },
+        ]);
+        const input = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            outcome: 'rejected',
+            message: 'Limit exceeded',
+        });
+
+        const result = finalizeError(input, {
+            method: 'POST',
+            headers: {},
+            correlationId: 'corr-fin-3',
+            dispatched: true,
+            errorMapper: composed,
+        });
+
+        expect({
+            reason: result.error.reason,
+            mapperError: result.mapperError,
+        }).toEqual({
+            reason: 'DAILY_LIMIT_EXCEEDED',
+            mapperError: boom,
+        });
+    });
+
+    it('preserves outcome not_sent when deadline promotion wraps a pre-dispatch ABORTED_ERROR', () => {
+        const preDispatchAbort = new HttpError({
+            code: 'ABORTED_ERROR',
+            outcome: 'not_sent',
+            message: 'Request was aborted before dispatch',
+            retryable: false,
+        });
+
+        const result = finalizeError(preDispatchAbort, {
+            method: 'POST',
+            headers: {},
+            correlationId: 'corr-deadline-pre',
+            deadlineTimedOut: true,
+            deadlineMs: 50,
+            dispatched: true,
+        });
+
+        expect({
+            code: result.error.code,
+            outcome: result.error.outcome,
+            wasAborted: result.wasAborted,
+            retryable: result.error.retryable,
+        }).toEqual({
+            code: 'TIMEOUT_ERROR',
+            outcome: 'not_sent',
+            wasAborted: false,
+            retryable: false,
+        });
+    });
+
+    it('propagates mapperError from nested composeErrorMappers pipelines while keeping valid sibling mappings', () => {
+        const innerCrash = new Error('nested mapper failed');
+        const inner = composeErrorMappers([
+            (err) => err.with({ reason: 'ACCOUNT_BLOCKED' }),
+            () => {
+                throw innerCrash;
+            },
+        ]);
+        const outer = composeErrorMappers([inner!, (err) => err.with({ message: `Cuenta bloqueada (${err.reason})` })]);
+        const input = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 403,
+            outcome: 'rejected',
+            message: 'Forbidden',
+        });
+
+        const result = finalizeError(input, {
+            method: 'POST',
+            headers: {},
+            correlationId: 'corr-nested',
+            dispatched: true,
+            errorMapper: outer,
+        });
+
+        expect({
+            reason: result.error.reason,
+            message: result.error.message,
+            mapperError: result.mapperError,
+        }).toEqual({
+            reason: 'ACCOUNT_BLOCKED',
+            message: 'Cuenta bloqueada (ACCOUNT_BLOCKED)',
+            mapperError: innerCrash,
+        });
     });
 });

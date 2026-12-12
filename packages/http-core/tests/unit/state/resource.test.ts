@@ -145,8 +145,9 @@ describe('Resource', () => {
     });
 
     it('normalizes synchronous throws inside fetcher into error state without getting stuck in isFetching', async () => {
+        const boom = new Error('sync boom');
         const resource = new Resource<string>(() => {
-            throw new Error('sync boom');
+            throw boom;
         });
 
         await resource.fetch();
@@ -156,7 +157,8 @@ describe('Resource', () => {
             isFetching: false,
             error: expect.objectContaining({
                 code: 'UNKNOWN_ERROR',
-                message: 'sync boom',
+                message: 'Unexpected HTTP error',
+                cause: boom,
             }),
         });
     });

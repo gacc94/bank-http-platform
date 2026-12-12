@@ -371,9 +371,10 @@ describe('PlatformClient resource cache & invalidation', () => {
                 }),
             },
         });
+        const parseCause = new Error('Invalid account schema');
         const resource = client.resource('/accounts', {
             parse: () => {
-                throw new Error('Invalid account schema');
+                throw parseCause;
             },
         });
 
@@ -384,9 +385,11 @@ describe('PlatformClient resource cache & invalidation', () => {
             error: expect.objectContaining({
                 code: 'PARSE_ERROR',
                 status: 200,
+                outcome: 'succeeded',
                 correlationId: 'corr-parse-1',
-                message: 'Invalid account schema',
+                message: 'Invalid response format',
                 retryable: false,
+                cause: parseCause,
             }),
         });
     });

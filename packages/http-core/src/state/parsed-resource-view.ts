@@ -6,6 +6,7 @@ export interface RawResponseEnvelope {
     readonly data: unknown;
     readonly status: number;
     readonly correlationId: string;
+    readonly serverRequestId?: string;
 }
 
 /**
@@ -71,8 +72,9 @@ export class ParsedResourceView<TData> implements ExternalStore<ResourceState<TD
         } catch (error) {
             const parseError = createParseError(error, {
                 status: sourceSnap.data.status,
+                outcome: 'succeeded',
                 correlationId: sourceSnap.data.correlationId,
-                fallbackMessage: 'Failed to parse response payload',
+                serverRequestId: sourceSnap.data.serverRequestId,
             });
             this.cachedSnapshot = Object.freeze({
                 status: 'error',

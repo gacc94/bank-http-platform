@@ -160,20 +160,22 @@ describe('FetchTransport', () => {
         });
     });
 
-    it('throws PARSE_ERROR when an OK JSON response body is malformed', async () => {
+    it('throws PARSE_ERROR with outcome succeeded and serverRequestId when an OK JSON response body is malformed', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
             new Response('{invalid', {
-                status: 200,
-                headers: { 'content-type': 'application/json' },
+                status: 201,
+                headers: { 'content-type': 'application/json', 'x-request-id': 'srv-201' },
             }),
         );
         const transport = new FetchTransport(fetchMock);
 
-        const promise = transport.send(createRequest());
+        const promise = transport.send(createRequest({ method: 'POST', body: { amount: 100 } }));
 
         await expect(promise).rejects.toMatchObject({
             code: 'PARSE_ERROR',
-            status: 200,
+            status: 201,
+            outcome: 'succeeded',
+            serverRequestId: 'srv-201',
             retryable: false,
         });
     });
@@ -208,7 +210,7 @@ describe('FetchTransport', () => {
         );
     });
 
-    it('throws ABORTED_ERROR before dispatching fetch when signal is already aborted', async () => {
+    it('throws ABORTED_ERROR with outcome not_sent before dispatching fetch when signal is already aborted', async () => {
         const fetchMock = vi.fn<typeof fetch>();
         const transport = new FetchTransport(fetchMock);
         const controller = new AbortController();
@@ -217,12 +219,12 @@ describe('FetchTransport', () => {
         const error = await transport.send(createRequest({ signal: controller.signal })).catch((err: unknown) => err);
 
         expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
-            error: expect.objectContaining({ code: 'ABORTED_ERROR', retryable: false }),
+            error: expect.objectContaining({ code: 'ABORTED_ERROR', outcome: 'not_sent', retryable: false }),
             fetchCalls: 0,
         });
     });
 
-    it('throws ABORTED_ERROR when external signal aborts an in-flight request', async () => {
+    it('throws ABORTED_ERROR with outcome unknown when external signal aborts an in-flight request', async () => {
         const controller = new AbortController();
         const fetchMock = vi.fn<typeof fetch>(
             (_url, init) =>
@@ -239,11 +241,12 @@ describe('FetchTransport', () => {
 
         await expect(promise).rejects.toMatchObject({
             code: 'ABORTED_ERROR',
+            outcome: 'unknown',
             retryable: false,
         });
     });
 
-    it('throws retryable TIMEOUT_ERROR when timeoutMs elapses before response', async () => {
+    it('throws retryable TIMEOUT_ERROR with outcome unknown when timeoutMs elapses before response', async () => {
         const fetchMock = vi.fn<typeof fetch>(
             (_url, init) =>
                 new Promise<Response>((_, reject) => {
@@ -258,11 +261,12 @@ describe('FetchTransport', () => {
 
         await expect(promise).rejects.toMatchObject({
             code: 'TIMEOUT_ERROR',
+            outcome: 'unknown',
             retryable: true,
         });
     });
 
-    it('throws non-retryable UNKNOWN_ERROR without calling fetch when request body cannot be serialized', async () => {
+    it('throws non-retryable REQUEST_ERROR with outcome not_sent without calling fetch when request body cannot be serialized', async () => {
         const fetchMock = vi.fn<typeof fetch>();
         const transport = new FetchTransport(fetchMock);
         const circular: Record<string, unknown> = {};
@@ -273,12 +277,12 @@ describe('FetchTransport', () => {
             .catch((err: unknown) => err);
 
         expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
-            error: expect.objectContaining({ code: 'UNKNOWN_ERROR', retryable: false }),
+            error: expect.objectContaining({ code: 'REQUEST_ERROR', outcome: 'not_sent', retryable: false }),
             fetchCalls: 0,
         });
     });
 
-    it('throws non-retryable UNKNOWN_ERROR without calling fetch when JSON.stringify returns undefined', async () => {
+    it('throws non-retryable REQUEST_ERROR with outcome not_sent without calling fetch when JSON.stringify returns undefined', async () => {
         const fetchMock = vi.fn<typeof fetch>();
         const transport = new FetchTransport(fetchMock);
 
@@ -287,12 +291,12 @@ describe('FetchTransport', () => {
             .catch((err: unknown) => err);
 
         expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
-            error: expect.objectContaining({ code: 'UNKNOWN_ERROR', retryable: false }),
+            error: expect.objectContaining({ code: 'REQUEST_ERROR', outcome: 'not_sent', retryable: false }),
             fetchCalls: 0,
         });
     });
 
-    it('rejects malformed headers (such as CRLF injection) as non-retryable UNKNOWN_ERROR without calling fetch', async () => {
+    it('rejects malformed headers (such as CRLF injection) as non-retryable REQUEST_ERROR with outcome not_sent without calling fetch', async () => {
         const fetchMock = vi.fn<typeof fetch>();
         const transport = new FetchTransport(fetchMock);
 
@@ -301,12 +305,12 @@ describe('FetchTransport', () => {
             .catch((err: unknown) => err);
 
         expect({ error, fetchCalls: fetchMock.mock.calls.length }).toEqual({
-            error: expect.objectContaining({ code: 'UNKNOWN_ERROR', retryable: false }),
+            error: expect.objectContaining({ code: 'REQUEST_ERROR', outcome: 'not_sent', retryable: false }),
             fetchCalls: 0,
         });
     });
 
-    it('throws retryable NETWORK_ERROR when fetch rejects with a network failure', async () => {
+    it('throws retryable NETWORK_ERROR with outcome unknown when fetch rejects with a network failure', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'));
         const transport = new FetchTransport(fetchMock);
 
@@ -314,6 +318,7 @@ describe('FetchTransport', () => {
 
         await expect(promise).rejects.toMatchObject({
             code: 'NETWORK_ERROR',
+            outcome: 'unknown',
             retryable: true,
         });
     });

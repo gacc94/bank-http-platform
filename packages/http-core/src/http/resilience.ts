@@ -1,26 +1,97 @@
 import { hasHeaderCaseInsensitive } from '../utils/headers';
-import { HttpError, isHttpError } from './errors';
+import { HttpError, isHttpError, type HttpErrorCode, type HttpErrorOutcome } from './errors/http-error';
 import type { HttpMethod, RetryConfig } from './types';
 
 const IDEMPOTENT_METHODS = new Set<HttpMethod>(['GET', 'PUT', 'DELETE']);
 const DEFAULT_BASE_DELAY_MS = 200;
 const DEFAULT_MAX_DELAY_MS = 5_000;
 
+/**
+ * Single source of truth for HTTP status codes eligible for automatic transient retry.
+ */
+export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
+
+/**
+ * HTTP status codes where remote server execution cannot be deterministically
+ * proven negative (proxy/gateway timeout or post-commit 500 failure).
+ */
+const UNKNOWN_OUTCOME_STATUSES: ReadonlySet<number> = new Set([408, 500, 502, 504]);
+
 export function isIdempotentMethod(method: HttpMethod): boolean {
     return IDEMPOTENT_METHODS.has(method);
 }
 
+/** Returns `true` when `status` is a transient HTTP status eligible for retry. */
+export function isRetryableStatus(status: number): boolean {
+    return RETRYABLE_STATUSES.has(status);
+}
+
 /**
- * Banking safety: non-idempotent requests (`POST`/`PATCH`) without an explicit
- * `Idempotency-Key` have an unknown server outcome on transport or gateway
- * failures, so `retryable` is cleared to prevent unsafe UI retry prompts.
+ * Centralized retryability predicate combining transport error codes and HTTP status codes.
+ */
+export function isRetryableErrorCode(code: HttpErrorCode, status?: number): boolean {
+    if (code === 'NETWORK_ERROR' || code === 'TIMEOUT_ERROR') {
+        return true;
+    }
+    if ((code === 'HTTP_CLIENT_ERROR' || code === 'HTTP_SERVER_ERROR') && status !== undefined) {
+        return isRetryableStatus(status);
+    }
+    return false;
+}
+
+/**
+ * Classifies server execution outcome for a non-OK HTTP response status.
+ * `408`, `500`, `502`, and `504` report `'unknown'` because an upstream or gateway
+ * failure may have occurred after the server committed a write; all other error
+ * statuses report `'rejected'`.
+ */
+export function inferStatusOutcome(status: number): HttpErrorOutcome {
+    return UNKNOWN_OUTCOME_STATUSES.has(status) ? 'unknown' : 'rejected';
+}
+
+/**
+ * Parses an HTTP `Retry-After` header (either non-negative integer seconds or
+ * an RFC 9110 HTTP-date) into a non-negative millisecond delay.
+ */
+export function parseRetryAfterMs(headerValue: string | null): number | undefined {
+    if (!headerValue) {
+        return undefined;
+    }
+
+    const trimmed = headerValue.trim();
+    if (/^\d+$/.test(trimmed)) {
+        return Number(trimmed) * 1_000;
+    }
+
+    const timestamp = Date.parse(trimmed);
+    if (!Number.isNaN(timestamp)) {
+        return Math.max(0, timestamp - Date.now());
+    }
+
+    return undefined;
+}
+
+/**
+ * Banking safety guard enforcing retryability invariants:
+ *
+ * - Errors with `outcome: 'succeeded'` (e.g. `PARSE_ERROR` on a 201 write) or
+ *   `outcome: 'not_sent'` (e.g. `REQUEST_ERROR`) are never retryable.
+ * - Non-idempotent requests (`POST`/`PATCH`) without an explicit `Idempotency-Key`
+ *   have an unknown server outcome on transport/gateway failures, so `retryable`
+ *   is forced to `false` to prevent unsafe UI retry prompts and duplicate writes.
  */
 export function withUnknownOutcomeSafety(
     error: HttpError,
     method: HttpMethod,
     headers: Record<string, string>,
 ): HttpError {
-    if (!isIdempotentMethod(method) && !hasHeaderCaseInsensitive(headers, 'idempotency-key') && error.retryable) {
+    if (!error.retryable) {
+        return error;
+    }
+    if (error.outcome === 'succeeded' || error.outcome === 'not_sent') {
+        return error.with({ retryable: false });
+    }
+    if (!isIdempotentMethod(method) && !hasHeaderCaseInsensitive(headers, 'idempotency-key')) {
         return error.with({ retryable: false });
     }
     return error;
@@ -103,6 +174,8 @@ export async function executeWithRetry<T>(
                 attempt < maxAttempts &&
                 isHttpError(error) &&
                 error.code !== 'ABORTED_ERROR' &&
+                error.code !== 'REQUEST_ERROR' &&
+                error.outcome !== 'succeeded' &&
                 (config?.shouldRetry ? config.shouldRetry(error, attempt) : error.retryable);
 
             if (!shouldRetry) {
@@ -125,6 +198,7 @@ function waitWithAbort(delayMs: number, signal?: AbortSignal): Promise<void> {
         return Promise.reject(
             new HttpError({
                 code: 'ABORTED_ERROR',
+                outcome: 'unknown',
                 message: 'Request was aborted while waiting to retry',
                 retryable: false,
                 cause: signal.reason,
@@ -142,6 +216,7 @@ function waitWithAbort(delayMs: number, signal?: AbortSignal): Promise<void> {
             reject(
                 new HttpError({
                     code: 'ABORTED_ERROR',
+                    outcome: 'unknown',
                     message: 'Request was aborted while waiting to retry',
                     retryable: false,
                     cause: signal?.reason,

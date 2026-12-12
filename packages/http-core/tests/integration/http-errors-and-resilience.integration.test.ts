@@ -61,6 +61,22 @@ const server = setupServer(
         return MswResponse.json({ recoveredFromGatewayHtml: true });
     }),
 
+    http.post(
+        `${BASE_URL}/created-malformed`,
+        () =>
+            new MswResponse('{truncated-json', {
+                status: 201,
+                headers: { 'content-type': 'application/json', 'x-request-id': 'srv-tx-201' },
+            }),
+    ),
+
+    http.post(`${BASE_URL}/insufficient-funds`, () =>
+        MswResponse.json(
+            { code: 'INSUFFICIENT_FUNDS', detail: 'Saldo insuficiente' },
+            { status: 422, headers: { 'content-type': 'application/problem+json', 'x-request-id': 'srv-422-1' } },
+        ),
+    ),
+
     http.post(`${BASE_URL}/idempotent-post`, ({ request }) => {
         retryablePostKeys.push(request.headers.get('idempotency-key'));
         if (retryablePostKeys.length === 1) {
@@ -199,5 +215,36 @@ describe('ApiClient error normalization & resilience integration (MSW)', () => {
         expect(retryablePostKeys).toHaveLength(2);
         expect(retryablePostKeys[0]).toBeTruthy();
         expect(retryablePostKeys[0]).toBe(retryablePostKeys[1]);
+    });
+
+    it('marks malformed JSON on a 201 POST response as PARSE_ERROR with outcome succeeded and serverRequestId', async () => {
+        const client = createApiClient({ baseUrl: BASE_URL });
+
+        await expect(client.post('/created-malformed', { amount: 500 })).rejects.toMatchObject({
+            code: 'PARSE_ERROR',
+            status: 201,
+            outcome: 'succeeded',
+            serverRequestId: 'srv-tx-201',
+            retryable: false,
+        });
+    });
+
+    it('populates domain reason via errorMapper on 422 responses while preserving outcome rejected and serverRequestId', async () => {
+        const client = createApiClient({
+            baseUrl: BASE_URL,
+            errorMapper: (error) => {
+                const body = error.details as { code?: string } | undefined;
+                return error.status === 422 && body?.code ? error.with({ reason: body.code }) : error;
+            },
+        });
+
+        await expect(client.post('/insufficient-funds', { amount: 99_999 })).rejects.toMatchObject({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            outcome: 'rejected',
+            reason: 'INSUFFICIENT_FUNDS',
+            serverRequestId: 'srv-422-1',
+            retryable: false,
+        });
     });
 });

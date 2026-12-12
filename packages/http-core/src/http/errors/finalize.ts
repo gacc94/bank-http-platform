@@ -1,0 +1,91 @@
+import { withUnknownOutcomeSafety } from '../resilience';
+import type { HttpMethod } from '../types';
+import { normalizeUnknownError } from './classify';
+import { runErrorMapperIsolated } from './compose';
+import { HttpError, type HttpErrorMapper } from './http-error';
+
+export interface ErrorPipelineContext {
+    readonly method: HttpMethod;
+    readonly headers: Record<string, string>;
+    readonly correlationId?: string;
+    readonly deadlineTimedOut?: boolean;
+    readonly deadlineMs?: number;
+    readonly dispatched?: boolean;
+    readonly errorMapper?: HttpErrorMapper;
+}
+
+export interface FinalizedErrorResult {
+    readonly error: HttpError;
+    /**
+     * `true` when the original normalized error was `ABORTED_ERROR` (evaluated
+     * before `errorMapper` so a mapper cannot accidentally force normal
+     * cancellations into global `onError` telemetry).
+     */
+    readonly wasAborted: boolean;
+    /** First exception thrown by an `errorMapper` during finalization, if any. */
+    readonly mapperError?: unknown;
+}
+
+/**
+ * Runs the complete HTTP error finalization pipeline in a deterministic,
+ * unit-testable sequence:
+ *
+ * 1. Normalize unknown errors into `HttpError` with default `outcome` (`not_sent` / `unknown`).
+ * 2. Promote deadline-triggered aborts into non-retryable `TIMEOUT_ERROR`.
+ * 3. Capture `wasAborted` from the original error code (prior to `errorMapper`).
+ * 4. Apply `withUnknownOutcomeSafety` so mappers observe accurate retryability.
+ * 5. Execute `errorMapper` in an isolated boundary capturing any mapper failure.
+ * 6. Re-enforce banking safety invariants (`outcome`, `serverRequestId`,
+ *    `withUnknownOutcomeSafety`) so a mapper can never weaken safety guarantees.
+ */
+export function finalizeError(error: unknown, ctx: ErrorPipelineContext): FinalizedErrorResult {
+    const defaultOutcome = ctx.dispatched ? 'unknown' : 'not_sent';
+    const rawNormalized = normalizeUnknownError(error, ctx.correlationId, { defaultOutcome });
+
+    const normalizedBase =
+        ctx.deadlineTimedOut && rawNormalized.code === 'ABORTED_ERROR'
+            ? new HttpError({
+                  code: 'TIMEOUT_ERROR',
+                  outcome: rawNormalized.outcome ?? defaultOutcome,
+                  message: `Request exceeded total deadline of ${ctx.deadlineMs}ms`,
+                  correlationId: rawNormalized.correlationId ?? ctx.correlationId,
+                  retryable: false,
+                  cause: rawNormalized,
+              })
+            : rawNormalized;
+
+    const wasAborted = normalizedBase.code === 'ABORTED_ERROR';
+    const safeNormalized = withUnknownOutcomeSafety(normalizedBase, ctx.method, ctx.headers);
+
+    let mapperError: unknown;
+    let mapped = safeNormalized;
+    if (ctx.errorMapper) {
+        mapped = runErrorMapperIsolated(ctx.errorMapper, safeNormalized, ctx.correlationId, (thrown) => {
+            if (mapperError === undefined) {
+                mapperError = thrown;
+            }
+        });
+    }
+
+    // Re-enforce authoritative banking invariants after user-provided `errorMapper`:
+    // a mapper may customize `message` / `reason`, but must never erase a known
+    // server `outcome`, lose `serverRequestId`, or flip `retryable` back to `true`
+    // on an unsafe non-idempotent / succeeded / not-sent error.
+    let hardened = mapped;
+    const needsOutcomeRestore = safeNormalized.outcome !== undefined && hardened.outcome !== safeNormalized.outcome;
+    const needsServerIdRestore = safeNormalized.serverRequestId !== undefined && hardened.serverRequestId === undefined;
+    if (needsOutcomeRestore || needsServerIdRestore) {
+        hardened = hardened.with({
+            ...(needsOutcomeRestore ? { outcome: safeNormalized.outcome } : {}),
+            ...(needsServerIdRestore ? { serverRequestId: safeNormalized.serverRequestId } : {}),
+        });
+    }
+
+    const finalError = withUnknownOutcomeSafety(hardened, ctx.method, ctx.headers);
+
+    return {
+        error: finalError,
+        wasAborted,
+        ...(mapperError !== undefined ? { mapperError } : {}),
+    };
+}

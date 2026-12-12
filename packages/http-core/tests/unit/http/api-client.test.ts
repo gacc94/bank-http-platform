@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     HttpError,
     bindAbortSignalToClient,
+    composeErrorMappers,
     createApiClient,
     isApiClient,
     isHttpResponse,
     unwrapResponseData,
+    type HttpErrorContext,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
@@ -211,13 +213,14 @@ describe('createApiClient', () => {
         });
     });
 
-    it('normalizes correlationIdFactory failures, notifies onError, and never leaves loading active', async () => {
+    it('normalizes correlationIdFactory failures with generic message, outcome not_sent, and never leaves loading active', async () => {
         const onError = vi.fn<(error: HttpError) => void>();
+        const factoryError = new Error('crypto unavailable');
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
             transport: okTransport(),
             correlationIdFactory: () => {
-                throw new Error('crypto unavailable');
+                throw factoryError;
             },
             onError,
         });
@@ -226,13 +229,16 @@ describe('createApiClient', () => {
 
         expect({
             error,
+            cause: error instanceof HttpError ? error.cause : undefined,
             loading: client.loading.getSnapshot(),
             onErrorCalls: onError.mock.calls.length,
         }).toEqual({
             error: expect.objectContaining({
                 code: 'UNKNOWN_ERROR',
-                message: 'crypto unavailable',
+                outcome: 'not_sent',
+                message: 'Unexpected HTTP error',
             }),
+            cause: factoryError,
             loading: { isLoading: false, pendingCount: 0, byKey: {} },
             onErrorCalls: 1,
         });
@@ -240,6 +246,7 @@ describe('createApiClient', () => {
 
     it('normalizes raw errors from custom HttpTransport before invoking retry.shouldRetry', async () => {
         let calls = 0;
+        const transportGlitch = new TypeError('custom transport glitch');
         const shouldRetry = vi.fn<(error: HttpError, attempt: number) => boolean>(() => true);
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
@@ -248,7 +255,7 @@ describe('createApiClient', () => {
                 send: async () => {
                     calls += 1;
                     if (calls === 1) {
-                        throw new TypeError('custom transport glitch');
+                        throw transportGlitch;
                     }
                     return { status: 200, ok: true, headers: new Headers(), data: { ok: true } };
                 },
@@ -262,14 +269,17 @@ describe('createApiClient', () => {
             calls,
             shouldRetryCalls: shouldRetry.mock.calls.length,
             firstRetriedError: shouldRetry.mock.calls[0]?.[0],
+            firstRetriedCause: shouldRetry.mock.calls[0]?.[0]?.cause,
         }).toEqual({
             data: { ok: true },
             calls: 2,
             shouldRetryCalls: 1,
             firstRetriedError: expect.objectContaining({
                 code: 'UNKNOWN_ERROR',
-                message: 'custom transport glitch',
+                outcome: 'unknown',
+                message: 'Unexpected HTTP error',
             }),
+            firstRetriedCause: transportGlitch,
         });
     });
 
@@ -682,36 +692,55 @@ describe('createApiClient', () => {
         expect(res.data).toEqual({ id: 'mov-77', amount: 450.25 });
     });
 
-    it('normalizes throwing options.parse into non-retryable PARSE_ERROR preserving status, correlationId, and onError', async () => {
+    it('normalizes throwing options.parse into non-retryable PARSE_ERROR with outcome succeeded, generic message, and cause', async () => {
         const onError = vi.fn<(error: HttpError) => void>();
+        const parseFailure = new Error('[{"code":"invalid_type","path":["balance"]}]');
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
             correlationIdFactory: () => 'corr-parse-api',
-            transport: okTransport({ unexpected: true }),
+            transport: {
+                send: async () => ({
+                    status: 201,
+                    ok: true,
+                    headers: new Headers({ 'x-request-id': 'srv-post-201' }),
+                    data: { unexpected: true },
+                }),
+            },
             onError,
         });
 
         const error = await client
-            .get('/accounts', {
-                parse: () => {
-                    throw new Error('Schema validation failed');
+            .post(
+                '/transfers',
+                { amount: 100 },
+                {
+                    parse: () => {
+                        throw parseFailure;
+                    },
                 },
-            })
+            )
             .catch((err: unknown) => err);
 
-        expect({ error, onErrorCalls: onError.mock.calls.length }).toEqual({
+        expect({
+            error,
+            cause: error instanceof HttpError ? error.cause : undefined,
+            onErrorCalls: onError.mock.calls.length,
+        }).toEqual({
             error: expect.objectContaining({
                 code: 'PARSE_ERROR',
-                status: 200,
+                status: 201,
+                outcome: 'succeeded',
                 correlationId: 'corr-parse-api',
-                message: 'Schema validation failed',
+                serverRequestId: 'srv-post-201',
+                message: 'Invalid response format',
                 retryable: false,
             }),
+            cause: parseFailure,
             onErrorCalls: 1,
         });
     });
 
-    it('rejects untrusted cross-origin absolute URLs before dispatching transport to prevent header leakage', async () => {
+    it('rejects untrusted cross-origin absolute URLs as REQUEST_ERROR with outcome not_sent before dispatching transport', async () => {
         const transport = okTransport();
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
@@ -722,7 +751,7 @@ describe('createApiClient', () => {
         const error = await client.get('https://evil.example/steal').catch((err: unknown) => err);
 
         expect({ error, sendCalls: (transport.send as ReturnType<typeof vi.fn>).mock.calls.length }).toEqual({
-            error: expect.objectContaining({ code: 'UNKNOWN_ERROR' }),
+            error: expect.objectContaining({ code: 'REQUEST_ERROR', outcome: 'not_sent', retryable: false }),
             sendCalls: 0,
         });
     });
@@ -816,7 +845,8 @@ describe('createApiClient', () => {
         cryptoSpy.mockRestore();
 
         expect(error).toMatchObject({
-            code: 'UNKNOWN_ERROR',
+            code: 'REQUEST_ERROR',
+            outcome: 'not_sent',
             retryable: false,
             message: expect.stringContaining('Web Crypto API'),
         });
@@ -882,7 +912,7 @@ describe('createApiClient', () => {
         const error = await client.get('/accounts').catch((err: unknown) => err);
 
         expect({ error, sendCalls: (transport.send as ReturnType<typeof vi.fn>).mock.calls.length }).toEqual({
-            error: expect.objectContaining({ code: 'UNKNOWN_ERROR' }),
+            error: expect.objectContaining({ code: 'REQUEST_ERROR', outcome: 'not_sent', retryable: false }),
             sendCalls: 0,
         });
     });
@@ -1177,6 +1207,102 @@ describe('createApiClient', () => {
             fromBound: true,
             fromConfig: false,
             fromNull: false,
+        });
+    });
+
+    it('prevents errorMapper from re-enabling retryable on a POST timeout without Idempotency-Key', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => {
+                    throw new HttpError({
+                        code: 'TIMEOUT_ERROR',
+                        outcome: 'unknown',
+                        message: 'Timed out',
+                        retryable: true,
+                    });
+                },
+            },
+            errorMapper: (err) => err.with({ message: 'Verifica tus movimientos', retryable: true }),
+        });
+
+        const error = await client.post('/transfers', { amount: 250 }).catch((err: unknown) => err);
+
+        expect(error).toMatchObject({
+            code: 'TIMEOUT_ERROR',
+            outcome: 'unknown',
+            retryable: false,
+            message: 'Verifica tus movimientos',
+        });
+    });
+
+    it('never triggers onError for ABORTED_ERROR even if errorMapper reclassifies its code', async () => {
+        const onError = vi.fn<(error: HttpError, context?: HttpErrorContext) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => {
+                    throw new HttpError({
+                        code: 'ABORTED_ERROR',
+                        outcome: 'not_sent',
+                        message: 'Aborted',
+                        retryable: false,
+                    });
+                },
+            },
+            errorMapper: (err) => err.with({ code: 'UNKNOWN_ERROR', message: 'Mapped abort' }),
+            onError,
+        });
+
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({ error, onErrorCalls: onError.mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'UNKNOWN_ERROR', message: 'Mapped abort' }),
+            onErrorCalls: 0,
+        });
+    });
+
+    it('preserves working composed errorMapper output and reports failing mapper via context.mapperError in a single onError call', async () => {
+        const mapperCrash = new Error('second mapper exploded');
+        const onError = vi.fn<(error: HttpError, context?: HttpErrorContext) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 422,
+                    ok: false,
+                    headers: new Headers({ 'x-request-id': 'srv-422' }),
+                    data: { code: 'INSUFFICIENT_FUNDS', message: 'Insufficient funds' },
+                }),
+            },
+            errorMapper: composeErrorMappers([
+                (err) => {
+                    const body = err.details as { code?: string } | undefined;
+                    return body?.code ? err.with({ reason: body.code }) : err;
+                },
+                () => {
+                    throw mapperCrash;
+                },
+            ]),
+            onError,
+        });
+
+        const error = await client.post('/transfers', { amount: 9999 }).catch((err: unknown) => err);
+
+        expect({
+            error,
+            onErrorCalls: onError.mock.calls.length,
+            observedMapperError: onError.mock.calls[0]?.[1]?.mapperError,
+        }).toEqual({
+            error: expect.objectContaining({
+                code: 'HTTP_CLIENT_ERROR',
+                status: 422,
+                outcome: 'rejected',
+                reason: 'INSUFFICIENT_FUNDS',
+                serverRequestId: 'srv-422',
+            }),
+            onErrorCalls: 1,
+            observedMapperError: mapperCrash,
         });
     });
 });

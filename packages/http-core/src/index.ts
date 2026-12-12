@@ -31,20 +31,42 @@ export {
     composeErrorHandlers,
     composeErrorMappers,
     createHttpStatusError,
+    createParseError,
+    createRequestError,
     extractErrorMessage,
+    extractServerRequestId,
+    finalizeError,
+    isAuthError,
     isHttpError,
+    isValidationError,
     normalizeUnknownError,
+    type ComposeErrorMappersOptions,
+    type CreateParseErrorMetadata,
+    type CreateRequestErrorMetadata,
+    type ErrorPipelineContext,
     type ExtractErrorMessageOptions,
+    type FinalizedErrorResult,
     type HttpErrorCode,
     type HttpErrorContext,
     type HttpErrorHandler,
     type HttpErrorMapper,
     type HttpErrorOptions,
+    type HttpErrorOutcome,
+    type NormalizeUnknownErrorOptions,
     type SerializedHttpError,
 } from './http/errors';
 export { InterceptorManager, runInterceptorPipeline } from './http/interceptors';
 export { LoadingManager, type LoadingSnapshot, type ReadonlyLoadingState } from './http/loading-manager';
-export { executeWithRetry, isIdempotentMethod, withUnknownOutcomeSafety } from './http/resilience';
+export {
+    RETRYABLE_STATUSES,
+    executeWithRetry,
+    inferStatusOutcome,
+    isIdempotentMethod,
+    isRetryableErrorCode,
+    isRetryableStatus,
+    parseRetryAfterMs,
+    withUnknownOutcomeSafety,
+} from './http/resilience';
 export { FetchTransport } from './http/transport';
 export type {
     ApiClient,

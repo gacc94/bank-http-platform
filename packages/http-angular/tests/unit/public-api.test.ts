@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import * as api from '../../src/index';
 import type {
+    HttpErrorOutcome,
     HttpMutationCallbackPhase,
     HttpMutationRef,
     HttpMutationState,
@@ -21,6 +22,7 @@ import type {
 } from '../../src/index';
 
 interface AngularPublicTypeContract {
+    errorOutcome: HttpErrorOutcome;
     resourceStatus: HttpResourceStatus;
     mutationStatus: HttpMutationStatus;
     mutationPhase: HttpMutationCallbackPhase;
@@ -38,6 +40,7 @@ interface AngularPublicTypeContract {
 }
 
 interface ExpectedAngularPublicTypeContract {
+    errorOutcome: 'not_sent' | 'unknown' | 'rejected' | 'succeeded';
     resourceStatus: 'idle' | 'loading' | 'success' | 'error';
     mutationStatus: 'idle' | 'loading' | 'success' | 'error';
     mutationPhase: 'onSuccess' | 'onError';
@@ -69,8 +72,10 @@ describe('@bank-http/angular public API surface', () => {
             'injectMutation',
             'injectPlatformClient',
             'injectResource',
+            'isAuthError',
             'isHttpError',
             'isPlatformClient',
+            'isValidationError',
             'provideHttpPlatform',
             'withHttpErrorHandler',
             'withHttpErrorMapper',

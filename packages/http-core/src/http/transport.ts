@@ -1,6 +1,8 @@
 import { hasHeaderCaseInsensitive } from '../utils/headers';
 import { isValidTimerMs } from '../utils/timers';
-import { HttpError, isHttpError } from './errors';
+import { extractServerRequestId } from './errors/classify';
+import { HttpError, isHttpError } from './errors/http-error';
+import { isRetryableErrorCode } from './resilience';
 import type { HttpTransport, NormalizedRequest, RawResponse } from './types';
 
 export function isReadableStreamBody(body: unknown): body is ReadableStream {
@@ -50,6 +52,7 @@ export class FetchTransport implements HttpTransport {
             if (request.signal.aborted) {
                 throw new HttpError({
                     code: 'ABORTED_ERROR',
+                    outcome: 'not_sent',
                     message: 'Request was aborted before dispatch',
                     correlationId: request.correlationId,
                     retryable: false,
@@ -82,7 +85,8 @@ export class FetchTransport implements HttpTransport {
                         serializedBody = JSON.stringify(request.body);
                     } catch (cause) {
                         throw new HttpError({
-                            code: 'UNKNOWN_ERROR',
+                            code: 'REQUEST_ERROR',
+                            outcome: 'not_sent',
                             message: 'Failed to serialize request body as JSON',
                             correlationId: request.correlationId,
                             retryable: false,
@@ -94,7 +98,8 @@ export class FetchTransport implements HttpTransport {
                     // instead of silently sending a bodyless request.
                     if (serializedBody === undefined) {
                         throw new HttpError({
-                            code: 'UNKNOWN_ERROR',
+                            code: 'REQUEST_ERROR',
+                            outcome: 'not_sent',
                             message: 'Request body cannot be serialized as JSON',
                             correlationId: request.correlationId,
                             retryable: false,
@@ -105,12 +110,13 @@ export class FetchTransport implements HttpTransport {
 
             try {
                 // Validate RFC 9110 header names/values up front so malformed headers
-                // (e.g. CRLF injection) fail as non-retryable UNKNOWN_ERROR instead of
+                // (e.g. CRLF injection) fail as non-retryable REQUEST_ERROR instead of
                 // being misclassified as retryable NETWORK_ERROR when fetch rejects.
                 assertValidHeaders(headers);
             } catch (cause) {
                 throw new HttpError({
-                    code: 'UNKNOWN_ERROR',
+                    code: 'REQUEST_ERROR',
+                    outcome: 'not_sent',
                     message: 'Invalid HTTP request headers',
                     correlationId: request.correlationId,
                     retryable: false,
@@ -150,9 +156,10 @@ export class FetchTransport implements HttpTransport {
             if (timedOut) {
                 throw new HttpError({
                     code: 'TIMEOUT_ERROR',
+                    outcome: 'unknown',
                     message: `Request timed out after ${request.timeoutMs}ms`,
                     correlationId: request.correlationId,
-                    retryable: true,
+                    retryable: isRetryableErrorCode('TIMEOUT_ERROR'),
                     cause: error,
                 });
             }
@@ -160,6 +167,7 @@ export class FetchTransport implements HttpTransport {
             if (controller.signal.aborted) {
                 throw new HttpError({
                     code: 'ABORTED_ERROR',
+                    outcome: 'unknown',
                     message: 'Request was aborted',
                     correlationId: request.correlationId,
                     retryable: false,
@@ -169,9 +177,10 @@ export class FetchTransport implements HttpTransport {
 
             throw new HttpError({
                 code: 'NETWORK_ERROR',
+                outcome: 'unknown',
                 message: 'Network error while communicating with service',
                 correlationId: request.correlationId,
-                retryable: true,
+                retryable: isRetryableErrorCode('NETWORK_ERROR'),
                 cause: error,
             });
         } finally {
@@ -214,8 +223,10 @@ async function parseResponseBody(
             throw new HttpError({
                 code: 'PARSE_ERROR',
                 status: response.status,
+                outcome: 'succeeded',
                 message: 'Failed to parse JSON response body',
                 correlationId,
+                serverRequestId: extractServerRequestId(response.headers),
                 retryable: false,
                 cause,
             });

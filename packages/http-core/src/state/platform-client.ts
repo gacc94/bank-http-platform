@@ -1,5 +1,5 @@
 import { bindAbortSignalToClient, createApiClient, isApiClient, unwrapResponseData } from '../http/api-client';
-import { createParseError } from '../http/errors';
+import { createParseError, extractServerRequestId } from '../http/errors';
 import type { ApiClient, HttpClientConfig, UnwrapHttpResponse } from '../http/types';
 import type { ListenerErrorHandler } from '../primitives/subscribable';
 import { isValidTimerMs } from '../utils/timers';
@@ -258,6 +258,7 @@ export class PlatformClient {
                     data: response.data,
                     status: response.status,
                     correlationId: response.correlationId,
+                    serverRequestId: extractServerRequestId(response.headers),
                 };
             };
 
@@ -474,8 +475,9 @@ async function executeResourceRequest<TData>(
     } catch (error) {
         throw createParseError(error, {
             status: response.status,
+            outcome: 'succeeded',
             correlationId: response.correlationId,
-            fallbackMessage: 'Failed to parse response payload',
+            serverRequestId: extractServerRequestId(response.headers),
         });
     }
 }

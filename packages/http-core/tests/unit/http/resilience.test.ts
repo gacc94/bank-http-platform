@@ -3,8 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { computeRetryDelayMs } from '../../../src/http/resilience';
 import {
     HttpError,
+    RETRYABLE_STATUSES,
     executeWithRetry,
+    inferStatusOutcome,
     isIdempotentMethod,
+    isRetryableErrorCode,
+    isRetryableStatus,
+    parseRetryAfterMs,
     withUnknownOutcomeSafety,
     type HttpMethod,
 } from '../../../src/index';
@@ -43,6 +48,72 @@ describe('withUnknownOutcomeSafety', () => {
             patchWithoutKey: false,
             postWithKey: true,
             getWithoutKey: true,
+        });
+    });
+
+    it('always clears retryable when outcome is succeeded or not_sent regardless of method or Idempotency-Key', () => {
+        const succeeded = new HttpError({
+            code: 'PARSE_ERROR',
+            status: 201,
+            outcome: 'succeeded',
+            message: 'Invalid response format',
+            retryable: true,
+        });
+        const notSent = new HttpError({
+            code: 'REQUEST_ERROR',
+            outcome: 'not_sent',
+            message: 'Invalid request',
+            retryable: true,
+        });
+
+        const results = {
+            getSucceeded: withUnknownOutcomeSafety(succeeded, 'GET', {}).retryable,
+            postKeySucceeded: withUnknownOutcomeSafety(succeeded, 'POST', { 'Idempotency-Key': 'k-1' }).retryable,
+            getNotSent: withUnknownOutcomeSafety(notSent, 'GET', {}).retryable,
+        };
+
+        expect(results).toEqual({
+            getSucceeded: false,
+            postKeySucceeded: false,
+            getNotSent: false,
+        });
+    });
+});
+
+describe('centralized retryability & Retry-After helpers', () => {
+    it('classifies retryable HTTP statuses and error codes from a single source of truth', () => {
+        const checks = {
+            statusesSize: RETRYABLE_STATUSES.size,
+            s408: isRetryableStatus(408),
+            s429: isRetryableStatus(429),
+            s502: isRetryableStatus(502),
+            s503: isRetryableStatus(503),
+            s504: isRetryableStatus(504),
+            s500: isRetryableStatus(500),
+            timeout: isRetryableErrorCode('TIMEOUT_ERROR'),
+            network: isRetryableErrorCode('NETWORK_ERROR'),
+            parse: isRetryableErrorCode('PARSE_ERROR', 200),
+            request: isRetryableErrorCode('REQUEST_ERROR'),
+            outcome504: inferStatusOutcome(504),
+            outcome422: inferStatusOutcome(422),
+            retryAfterSec: parseRetryAfterMs('5'),
+        };
+
+        expect(checks).toEqual({
+            statusesSize: 5,
+            s408: true,
+            s429: true,
+            s502: true,
+            s503: true,
+            s504: true,
+            s500: false,
+            timeout: true,
+            network: true,
+            parse: false,
+            request: false,
+            outcome504: 'unknown',
+            outcome422: 'rejected',
+            retryAfterSec: 5_000,
         });
     });
 });
@@ -200,6 +271,44 @@ describe('executeWithRetry', () => {
             error: expect.objectContaining({ code: 'ABORTED_ERROR' }),
             calls: 1,
         });
+    });
+
+    it('never retries outcome succeeded (201 PARSE_ERROR) or REQUEST_ERROR even when custom shouldRetry returns true', async () => {
+        let parseCalls = 0;
+        let requestCalls = 0;
+        const succeededParseOp = async () => {
+            parseCalls += 1;
+            throw new HttpError({
+                code: 'PARSE_ERROR',
+                status: 201,
+                outcome: 'succeeded',
+                message: 'Invalid response format',
+                retryable: false,
+            });
+        };
+        const invalidRequestOp = async () => {
+            requestCalls += 1;
+            throw new HttpError({
+                code: 'REQUEST_ERROR',
+                outcome: 'not_sent',
+                message: 'Invalid headers',
+                retryable: false,
+            });
+        };
+
+        await executeWithRetry(succeededParseOp, 'POST', {
+            maxAttempts: 3,
+            baseDelayMs: 0,
+            retryOnNonIdempotent: true,
+            shouldRetry: () => true,
+        }).catch(() => {});
+        await executeWithRetry(invalidRequestOp, 'GET', {
+            maxAttempts: 3,
+            baseDelayMs: 0,
+            shouldRetry: () => true,
+        }).catch(() => {});
+
+        expect({ parseCalls, requestCalls }).toEqual({ parseCalls: 1, requestCalls: 1 });
     });
 
     it('honors a custom shouldRetry predicate with error and attempt number', async () => {

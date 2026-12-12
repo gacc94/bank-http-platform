@@ -3,7 +3,15 @@ import { tryGenerateCryptoUuid } from '../utils/crypto';
 import { getHeaderCaseInsensitive, hasHeaderCaseInsensitive, mergeHeaders } from '../utils/headers';
 import { isValidTimerMs } from '../utils/timers';
 import { assertValidAllowedOrigins, buildRequestUrl, normalizeRoutePath, sanitizeUrlForTelemetry } from '../utils/url';
-import { createHttpStatusError, createParseError, HttpError, normalizeUnknownError } from './errors';
+import {
+    createHttpStatusError,
+    createParseError,
+    createRequestError,
+    extractServerRequestId,
+    finalizeError,
+    HttpError,
+    normalizeUnknownError,
+} from './errors';
 import { InterceptorManager, runInterceptorPipeline } from './interceptors';
 import { LoadingManager } from './loading-manager';
 import { executeWithRetry, isIdempotentMethod, withUnknownOutcomeSafety } from './resilience';
@@ -37,7 +45,8 @@ function generateStrictIdempotencyKey(): string {
     const uuid = tryGenerateCryptoUuid();
     if (!uuid) {
         throw new HttpError({
-            code: 'UNKNOWN_ERROR',
+            code: 'REQUEST_ERROR',
+            outcome: 'not_sent',
             message:
                 'Web Crypto API (crypto.randomUUID / crypto.getRandomValues) is required to generate an Idempotency-Key automatically. Provide an explicit Idempotency-Key header instead.',
             retryable: false,
@@ -69,6 +78,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
         let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
         let signalCleanup: (() => void) | undefined;
         let deadlineTimedOut = false;
+        let dispatched = false;
         let lastMethod = method;
         let lastUrl = path;
         let lastHeaders: Record<string, string> = {};
@@ -137,9 +147,14 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 }
             }
 
-            const resolvedUrl = buildRequestUrl(config.baseUrl, path, options.params, {
-                allowedOrigins: config.allowedOrigins,
-            });
+            let resolvedUrl: string;
+            try {
+                resolvedUrl = buildRequestUrl(config.baseUrl, path, options.params, {
+                    allowedOrigins: config.allowedOrigins,
+                });
+            } catch (cause) {
+                throw createRequestError(cause, { correlationId });
+            }
             lastUrl = resolvedUrl;
 
             const initialRequest: NormalizedRequest = {
@@ -160,13 +175,19 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                     // Re-validate URL if an interceptor rewrote it (`preResolved: true`
                     // avoids re-prefixing relative `baseUrl` values while still enforcing
                     // allowedOrigins, scheme, credential, traversal, and base-path guards).
-                    const validatedUrl =
-                        finalRequest.url === resolvedUrl
-                            ? finalRequest.url
-                            : buildRequestUrl(config.baseUrl, finalRequest.url, undefined, {
-                                  allowedOrigins: config.allowedOrigins,
-                                  preResolved: true,
-                              });
+                    let validatedUrl: string;
+                    if (finalRequest.url === resolvedUrl) {
+                        validatedUrl = finalRequest.url;
+                    } else {
+                        try {
+                            validatedUrl = buildRequestUrl(config.baseUrl, finalRequest.url, undefined, {
+                                allowedOrigins: config.allowedOrigins,
+                                preResolved: true,
+                            });
+                        } catch (cause) {
+                            throw createRequestError(cause, { correlationId: finalRequest.correlationId });
+                        }
+                    }
                     // Re-normalize headers case-insensitively so interceptors mutating
                     // `{ ...req.headers, Authorization: ... }` never emit duplicate casings.
                     const normalizedHeaders = mergeHeaders(finalRequest.headers);
@@ -185,6 +206,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                     };
 
                     let raw: RawResponse;
+                    dispatched = true;
                     try {
                         raw = await executeWithRetry(
                             async () => {
@@ -199,7 +221,9 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                                 } catch (transportError) {
                                     // Normalize raw errors from custom transports before retry
                                     // evaluation so `retry.shouldRetry` always receives an HttpError.
-                                    throw normalizeUnknownError(transportError, requestWithId.correlationId);
+                                    throw normalizeUnknownError(transportError, requestWithId.correlationId, {
+                                        defaultOutcome: 'unknown',
+                                    });
                                 }
                             },
                             requestWithId.method,
@@ -208,7 +232,9 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                             deadlineAt,
                         );
                     } catch (attemptError) {
-                        const normalizedAttempt = normalizeUnknownError(attemptError, requestWithId.correlationId);
+                        const normalizedAttempt = normalizeUnknownError(attemptError, requestWithId.correlationId, {
+                            defaultOutcome: 'unknown',
+                        });
                         throw withUnknownOutcomeSafety(normalizedAttempt, requestWithId.method, requestWithId.headers);
                     }
 
@@ -232,47 +258,43 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 } catch (cause) {
                     throw createParseError(cause, {
                         status: response.status,
+                        outcome: 'succeeded',
                         correlationId: response.correlationId,
-                        fallbackMessage: 'Failed to parse response data',
+                        serverRequestId: extractServerRequestId(response.headers),
                     });
                 }
             }
 
             return response as HttpResponse<TData>;
         } catch (error) {
-            const rawNormalized = normalizeUnknownError(error, correlationId);
-            const normalizedBase =
-                deadlineTimedOut && rawNormalized.code === 'ABORTED_ERROR'
-                    ? new HttpError({
-                          code: 'TIMEOUT_ERROR',
-                          message: `Request exceeded total deadline of ${options.deadlineMs ?? config.deadlineMs}ms`,
-                          correlationId: rawNormalized.correlationId ?? correlationId,
-                          retryable: false,
-                          cause: rawNormalized,
-                      })
-                    : rawNormalized;
-            const normalized = withUnknownOutcomeSafety(normalizedBase, lastMethod, lastHeaders);
-            let mapped = normalized;
-            if (config.errorMapper) {
-                try {
-                    mapped = normalizeUnknownError(config.errorMapper(normalized), correlationId);
-                } catch {
-                    // A faulty errorMapper must never escape un-normalized or bypass `onError`.
-                    mapped = normalized;
-                }
-            }
+            const {
+                error: finalError,
+                wasAborted,
+                mapperError,
+            } = finalizeError(error, {
+                method: lastMethod,
+                headers: lastHeaders,
+                correlationId,
+                deadlineTimedOut,
+                deadlineMs: options.deadlineMs ?? config.deadlineMs,
+                dispatched,
+                errorMapper: config.errorMapper,
+            });
             // Intentional cancellation (component unmount, route change, or explicit abort)
             // is normal control flow and must not trigger global error alerts/logging.
+            // Checked against `wasAborted` (prior to `errorMapper`) so a mapper cannot
+            // inadvertently promote a normal abort into global telemetry.
             // Invoked without awaiting async observers so a slow/offline remote logger
             // never blocks error propagation or leaves global loading stuck active.
-            if (mapped.code !== 'ABORTED_ERROR' && config.onError) {
+            if (!wasAborted && config.onError) {
                 const errorContext = {
                     method: lastMethod,
                     url: sanitizeUrlForTelemetry(lastUrl),
                     durationMs: Math.round(performance.now() - startedAt),
+                    ...(mapperError !== undefined ? { mapperError } : {}),
                 };
                 try {
-                    const result = config.onError(mapped, errorContext);
+                    const result = config.onError(finalError, errorContext);
                     if (result && typeof (result as PromiseLike<void>).then === 'function') {
                         void Promise.resolve(result).catch(() => {
                             // Isolate async telemetry rejections without unhandled rejections.
@@ -282,7 +304,7 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                     // A faulty error observer (logger/toast) must never mask the original HttpError.
                 }
             }
-            throw mapped;
+            throw finalError;
         } finally {
             if (deadlineTimer !== undefined) {
                 clearTimeout(deadlineTimer);

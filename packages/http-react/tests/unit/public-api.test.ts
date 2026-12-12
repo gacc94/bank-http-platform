@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import * as api from '../../src/index';
 import type {
+    HttpErrorOutcome,
     HttpMutationCallbackPhase,
     HttpMutationResult,
     HttpMutationState,
@@ -20,6 +21,7 @@ import type {
 } from '../../src/index';
 
 interface ReactPublicTypeContract {
+    errorOutcome: HttpErrorOutcome;
     resourceStatus: HttpResourceStatus;
     mutationStatus: HttpMutationStatus;
     mutationPhase: HttpMutationCallbackPhase;
@@ -36,6 +38,7 @@ interface ReactPublicTypeContract {
 }
 
 interface ExpectedReactPublicTypeContract {
+    errorOutcome: 'not_sent' | 'unknown' | 'rejected' | 'succeeded';
     resourceStatus: 'idle' | 'loading' | 'success' | 'error';
     mutationStatus: 'idle' | 'loading' | 'success' | 'error';
     mutationPhase: 'onSuccess' | 'onError';
@@ -61,8 +64,10 @@ describe('@bank-http/react public API surface', () => {
             'PlatformClient',
             'createPlatformClient',
             'encodePath',
+            'isAuthError',
             'isHttpError',
             'isPlatformClient',
+            'isValidationError',
             'useApiClient',
             'useHttpLoading',
             'useMutation',
