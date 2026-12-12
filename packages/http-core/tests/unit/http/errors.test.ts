@@ -78,6 +78,31 @@ describe('isHttpError', () => {
             cause: rootCause,
         });
     });
+
+    it('serializes to log-safe JSON via toJSON() including message and omitting raw details', () => {
+        const error = new HttpError({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'HTTP request failed with status 503',
+            details: { sql: 'ORA-00942', customerDni: '12345678' },
+            correlationId: 'corr-json-1',
+            retryable: true,
+            retryAfterMs: 2_000,
+            cause: new Error('internal stack'),
+        });
+
+        const parsed = JSON.parse(JSON.stringify(error)) as Record<string, unknown>;
+
+        expect(parsed).toEqual({
+            name: 'HttpError',
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'HTTP request failed with status 503',
+            correlationId: 'corr-json-1',
+            retryable: true,
+            retryAfterMs: 2_000,
+        });
+    });
 });
 
 describe('extractErrorMessage', () => {
@@ -99,25 +124,49 @@ describe('extractErrorMessage', () => {
 
     it.each([
         [{ error: 'Token expired' }, 401, 'Token expired'],
-        [{ title: 'Service Unavailable' }, 503, 'Service Unavailable'],
+        [{ title: 'Account locked' }, 423, 'Account locked'],
     ])('extracts fallback text field from %o', (payload, status, expected) => {
         const message = extractErrorMessage(payload, status);
 
         expect(message).toBe(expected);
     });
 
-    it('trims and returns non-empty plain string payloads', () => {
-        const payload = '  Gateway unavailable  ';
+    it('masks internal 5xx backend diagnostics by default while preserving raw details in createHttpStatusError', () => {
+        const raw = {
+            status: 500,
+            ok: false,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            data: { message: 'ORA-00942: table BANK.TX does not exist' },
+        };
 
-        const message = extractErrorMessage(payload, 503, 'text/plain; charset=utf-8');
+        const error = createHttpStatusError(raw, 'corr-ora');
 
-        expect(message).toBe('Gateway unavailable');
+        expect({ message: error.message, details: error.details }).toEqual({
+            message: 'HTTP request failed with status 500',
+            details: { message: 'ORA-00942: table BANK.TX does not exist' },
+        });
+    });
+
+    it('exposes sanitized 5xx messages when exposeServerMessages is explicitly enabled', () => {
+        const payload = { title: 'Service Unavailable' };
+
+        const message = extractErrorMessage(payload, 503, 'application/json', { exposeServerMessages: true });
+
+        expect(message).toBe('Service Unavailable');
+    });
+
+    it('trims and returns non-empty plain string payloads on 4xx responses', () => {
+        const payload = '  Invalid account format  ';
+
+        const message = extractErrorMessage(payload, 400, 'text/plain; charset=utf-8');
+
+        expect(message).toBe('Invalid account format');
     });
 
     it('truncates excessively long text/plain error payloads to 200 characters', () => {
         const longText = 'A'.repeat(250);
 
-        const message = extractErrorMessage(longText, 500, 'text/plain');
+        const message = extractErrorMessage(longText, 400, 'text/plain');
 
         expect(message).toBe(`${'A'.repeat(200)}…`);
     });
@@ -149,13 +198,13 @@ describe('extractErrorMessage', () => {
     it('truncates excessively long JSON error fields to 200 characters while keeping full payload in details', () => {
         const stackTrace = 'StackFrame '.repeat(40);
         const raw = {
-            status: 500,
+            status: 422,
             ok: false,
             headers: new Headers({ 'content-type': 'application/json' }),
             data: { error: stackTrace },
         };
 
-        const error = createHttpStatusError(raw, 'corr-500');
+        const error = createHttpStatusError(raw, 'corr-422');
 
         expect({
             messageLength: error.message.length,
@@ -169,11 +218,11 @@ describe('extractErrorMessage', () => {
     });
 
     it('rejects HTML markup inside JSON error fields and falls back to safe status message', () => {
-        const payload = { message: '<div><b>Internal Server Error</b></div>' };
+        const payload = { message: '<div><b>Bad Request</b></div>' };
 
-        const message = extractErrorMessage(payload, 500);
+        const message = extractErrorMessage(payload, 400);
 
-        expect(message).toBe('HTTP request failed with status 500');
+        expect(message).toBe('HTTP request failed with status 400');
     });
 
     it.each([
@@ -425,5 +474,16 @@ describe('composeErrorHandlers', () => {
         await composed?.(input);
 
         expect(events).toEqual(['first', 'async:401', 'third:Expired']);
+    });
+
+    it('forwards optional HttpErrorContext to every composed error handler', async () => {
+        const received: unknown[] = [];
+        const composed = composeErrorHandlers([(_error, context) => void received.push(context)]);
+        const input = new HttpError({ code: 'HTTP_CLIENT_ERROR', status: 400, message: 'Bad' });
+        const context = { method: 'POST' as const, url: 'http://bank.local/api/movements', durationMs: 42 };
+
+        await composed?.(input, context);
+
+        expect(received).toEqual([context]);
     });
 });

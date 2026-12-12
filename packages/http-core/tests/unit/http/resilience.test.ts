@@ -10,8 +10,8 @@ describe('isIdempotentMethod', () => {
         expect(result).toBe(true);
     });
 
-    it('returns false for non-idempotent POST method', () => {
-        const result = isIdempotentMethod('POST');
+    it.each<HttpMethod>(['POST', 'PATCH'])('returns false for non-idempotent %s method', (method) => {
+        const result = isIdempotentMethod(method);
 
         expect(result).toBe(false);
     });
@@ -284,6 +284,20 @@ describe('computeRetryDelayMs', () => {
         };
 
         expect(delays).toEqual({ honored: 1_500, aboveMaxDelay: null, aboveDeadline: null });
+    });
+
+    it('returns null when exponential backoff exceeds the remaining deadline budget', () => {
+        const error = new HttpError({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Unavailable',
+            retryable: true,
+        });
+        const tightDeadline = Date.now() + 100;
+
+        const delayMs = computeRetryDelayMs(error, 1, 200, 5_000, false, tightDeadline);
+
+        expect(delayMs).toBeNull();
     });
 
     it('stops retrying immediately when server Retry-After exceeds maxDelayMs instead of retrying early', async () => {

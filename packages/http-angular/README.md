@@ -164,15 +164,15 @@ export const appConfig: ApplicationConfig = {
 
 ## Errores (`HttpError`)
 
-| `HttpError.code`    | Causa                                                 | Reintentable                     |
-| ------------------- | ----------------------------------------------------- | -------------------------------- |
-| `NETWORK_ERROR`     | Error de red o transporte                             | Sí                               |
-| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total   | Sí (intento) / No (`deadlineMs`) |
-| `ABORTED_ERROR`     | Cancelación vía `AbortSignal` (no dispara el handler) | No                               |
-| `HTTP_CLIENT_ERROR` | Respuestas `4xx`                                      | Solo `408` y `429`               |
-| `HTTP_SERVER_ERROR` | Respuestas `5xx`                                      | `502`, `503` y `504`             |
-| `PARSE_ERROR`       | JSON inválido en `2xx` o excepción en `parse`         | No                               |
-| `UNKNOWN_ERROR`     | Error no clasificado                                  | No                               |
+| `HttpError.code`    | Causa                                                 | Reintentable                                                     |
+| ------------------- | ----------------------------------------------------- | ---------------------------------------------------------------- |
+| `NETWORK_ERROR`     | Error de red o transporte                             | Sí en métodos idempotentes o con `Idempotency-Key`               |
+| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total   | Sí (intento idempotente / `Idempotency-Key`) / No (`deadlineMs`) |
+| `ABORTED_ERROR`     | Cancelación vía `AbortSignal` (no dispara el handler) | No                                                               |
+| `HTTP_CLIENT_ERROR` | Respuestas `4xx`                                      | Solo `408` y `429` (idempotentes o con `Idempotency-Key`)        |
+| `HTTP_SERVER_ERROR` | Respuestas `5xx` (mensajes internos enmascarados)     | `502`, `503` y `504` (idempotentes o con `Idempotency-Key`)      |
+| `PARSE_ERROR`       | JSON inválido en `2xx` o excepción en `parse`         | No                                                               |
+| `UNKNOWN_ERROR`     | Error no clasificado                                  | No                                                               |
 
 ## Capa reactiva con Signals (opcional)
 

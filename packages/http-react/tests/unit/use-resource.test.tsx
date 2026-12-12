@@ -376,7 +376,7 @@ describe('useResource', () => {
             message: result.current.error?.message,
         }).toEqual({
             isError: true,
-            message: 'Temporary error',
+            message: 'HTTP request failed with status 500',
         });
     });
 

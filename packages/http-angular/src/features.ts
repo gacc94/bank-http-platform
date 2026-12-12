@@ -74,7 +74,7 @@ export function applyFeaturesToConfig(
     }
     if (baseConfig.onError) {
         const baseHandler = baseConfig.onError;
-        handlers.push((error) => runInInjectionContext(envInjector, () => baseHandler(error)));
+        handlers.push((error, context) => runInInjectionContext(envInjector, () => baseHandler(error, context)));
     }
 
     for (const feature of features) {
@@ -100,7 +100,7 @@ export function applyFeaturesToConfig(
             }
             case 'errorHandler': {
                 const handler = feature.handler;
-                handlers.push((error) => runInInjectionContext(envInjector, () => handler(error)));
+                handlers.push((error, context) => runInInjectionContext(envInjector, () => handler(error, context)));
                 break;
             }
         }

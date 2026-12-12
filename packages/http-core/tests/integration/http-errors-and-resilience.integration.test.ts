@@ -100,13 +100,14 @@ describe('ApiClient error normalization & resilience integration (MSW)', () => {
         expect(onError).toHaveBeenCalledTimes(1);
     });
 
-    it('normalizes 500 responses into non-retryable HTTP_SERVER_ERROR', async () => {
+    it('normalizes 500 responses into non-retryable HTTP_SERVER_ERROR masking internal server messages by default', async () => {
         const client = createApiClient({ baseUrl: BASE_URL });
 
         await expect(client.get('/server-error')).rejects.toMatchObject({
             code: 'HTTP_SERVER_ERROR',
             status: 500,
-            message: 'Core banking timeout',
+            message: 'HTTP request failed with status 500',
+            details: { message: 'Core banking timeout' },
             retryable: false,
         });
     });

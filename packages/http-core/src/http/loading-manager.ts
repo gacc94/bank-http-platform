@@ -6,6 +6,15 @@ export interface LoadingSnapshot {
     readonly byKey: Readonly<Record<string, number>>;
 }
 
+/**
+ * Read-only loading state contract exposed on `ApiClient.loading` so consumers
+ * can observe global or per-key loading without mutating internal counters via
+ * `start()`.
+ */
+export interface ReadonlyLoadingState extends ExternalStore<LoadingSnapshot> {
+    isKeyLoading(key: string): boolean;
+}
+
 const INITIAL_SNAPSHOT: LoadingSnapshot = Object.freeze({
     isLoading: false,
     pendingCount: 0,
@@ -21,7 +30,7 @@ const INITIAL_SNAPSHOT: LoadingSnapshot = Object.freeze({
  * replaced only on state changes so external store subscribers relying on
  * `Object.is` equality never re-trigger unnecessarily.
  */
-export class LoadingManager extends Subscribable implements ExternalStore<LoadingSnapshot> {
+export class LoadingManager extends Subscribable implements ReadonlyLoadingState {
     private pendingCount = 0;
     private readonly keyCounts = new Map<string, number>();
     private snapshot: LoadingSnapshot = INITIAL_SNAPSHOT;
@@ -30,6 +39,19 @@ export class LoadingManager extends Subscribable implements ExternalStore<Loadin
 
     isKeyLoading(key: string): boolean {
         return (this.snapshot.byKey[key] ?? 0) > 0;
+    }
+
+    /** Returns a frozen read-only view that hides `start()` from external consumers. */
+    asReadonly(): ReadonlyLoadingState {
+        const readHasObservers = (): boolean => this.hasObservers;
+        return Object.freeze({
+            subscribe: this.subscribe,
+            getSnapshot: this.getSnapshot,
+            get hasObservers(): boolean {
+                return readHasObservers();
+            },
+            isKeyLoading: (key: string): boolean => this.isKeyLoading(key),
+        });
     }
 
     /**

@@ -21,13 +21,16 @@ export {
     extractErrorMessage,
     isHttpError,
     normalizeUnknownError,
+    type ExtractErrorMessageOptions,
     type HttpErrorCode,
+    type HttpErrorContext,
     type HttpErrorHandler,
     type HttpErrorMapper,
     type HttpErrorOptions,
+    type SerializedHttpError,
 } from './http/errors';
 export { InterceptorManager, runInterceptorPipeline } from './http/interceptors';
-export { LoadingManager, type LoadingSnapshot } from './http/loading-manager';
+export { LoadingManager, type LoadingSnapshot, type ReadonlyLoadingState } from './http/loading-manager';
 export { executeWithRetry, isIdempotentMethod } from './http/resilience';
 export { FetchTransport } from './http/transport';
 export type {

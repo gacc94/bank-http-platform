@@ -74,7 +74,7 @@ export class FetchTransport implements HttpTransport {
             : undefined;
 
         try {
-            const hasBody = request.body !== undefined && request.method !== 'GET';
+            const hasBody = request.body !== undefined && request.body !== null && request.method !== 'GET';
             const headers: Record<string, string> = { ...request.headers };
 
             let serializedBody: BodyInit | undefined;

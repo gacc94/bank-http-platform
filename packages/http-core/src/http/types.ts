@@ -2,11 +2,11 @@ import type { ListenerErrorHandler } from '../primitives/subscribable';
 import type { QueryParams, QueryParamValue } from '../utils/url';
 import type { HttpError, HttpErrorHandler, HttpErrorMapper } from './errors';
 import type { InterceptorManager } from './interceptors';
-import type { LoadingManager } from './loading-manager';
+import type { ReadonlyLoadingState } from './loading-manager';
 
 export type { QueryParams, QueryParamValue };
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface RetryConfig {
     /**
@@ -113,8 +113,11 @@ export interface RequestOptions<TBody = unknown, TData = unknown> {
     signal?: AbortSignal;
     /** Per-request override for Fetch `credentials` (`same-origin` | `include` | `omit`). */
     credentials?: RequestCredentials;
-    /** Set to `false` to explicitly disable instance-level retries for this call. */
-    retry?: RetryConfig | false;
+    /**
+     * Per-request retry overrides merged shallowly over instance `config.retry`,
+     * or `false` to disable retries for this call.
+     */
+    retry?: Partial<RetryConfig> | false;
     /**
      * Optional runtime validator/adapter (e.g. Zod/Valibot or DTO mapper) applied to
      * `response.data`. Any thrown error is normalized to non-retryable `PARSE_ERROR`
@@ -172,6 +175,12 @@ export interface HttpClientConfig {
     /** Initial middleware interceptors executed in registration order. */
     interceptors?: readonly HttpInterceptor[];
     /**
+     * When `true`, allows extracting sanitized text messages from `5xx` server
+     * responses into `error.message`. Defaults to `false` so internal backend
+     * diagnostics never leak into UI messages (raw payloads remain in `error.details`).
+     */
+    exposeServerMessages?: boolean;
+    /**
      * Hook to translate normalized `HttpError` instances into domain-specific
      * banking error messages or structures before they reach consumers.
      */
@@ -206,7 +215,12 @@ export interface ApiClient {
         body?: TBody,
         options?: Omit<RequestOptions<TBody, TData>, 'body'>,
     ): Promise<HttpResponse<TData>>;
+    patch<TData, TBody = unknown>(
+        path: string,
+        body?: TBody,
+        options?: Omit<RequestOptions<TBody, TData>, 'body'>,
+    ): Promise<HttpResponse<TData>>;
     delete<TData>(path: string, options?: Omit<RequestOptions<never, TData>, 'body'>): Promise<HttpResponse<TData>>;
-    readonly loading: LoadingManager;
+    readonly loading: ReadonlyLoadingState;
     readonly interceptors: InterceptorManager;
 }

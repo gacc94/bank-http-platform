@@ -160,10 +160,10 @@ describe('provideHttpPlatform composable features', () => {
         const PREFIX_TOKEN = new InjectionToken<string>('PREFIX_TOKEN');
         const transport: HttpTransport = {
             send: async () => ({
-                status: 500,
+                status: 400,
                 ok: false,
                 headers: new Headers(),
-                data: { message: 'Internal failure' },
+                data: { message: 'Validation failure' },
             }),
         };
         TestBed.configureTestingModule({
@@ -181,7 +181,7 @@ describe('provideHttpPlatform composable features', () => {
         const promise = api.get('/accounts');
 
         await expect(promise).rejects.toMatchObject({
-            message: '[BCP] Internal failure (mapped)',
+            message: '[BCP] Validation failure (mapped)',
         });
     });
 
@@ -219,5 +219,38 @@ describe('provideHttpPlatform composable features', () => {
             error: expect.objectContaining({ status: 401 }),
             logged: ['401:Session expired'],
         });
+    });
+
+    it('forwards HttpErrorContext (method, url, durationMs) to withHttpErrorHandler callbacks', async () => {
+        const contexts: unknown[] = [];
+        const transport: HttpTransport = {
+            send: async () => ({
+                status: 400,
+                ok: false,
+                headers: new Headers(),
+                data: { message: 'Invalid' },
+            }),
+        };
+        TestBed.configureTestingModule({
+            providers: [
+                provideHttpPlatform(
+                    { baseUrl: 'http://bank.local/api', transport },
+                    withHttpErrorHandler((_error, context) => {
+                        contexts.push(context);
+                    }),
+                ),
+            ],
+        });
+        const api = TestBed.runInInjectionContext(() => injectApiClient());
+
+        await api.post('/movements', { amount: 0 }).catch(() => {});
+
+        expect(contexts).toEqual([
+            {
+                method: 'POST',
+                url: 'http://bank.local/api/movements',
+                durationMs: expect.any(Number),
+            },
+        ]);
     });
 });

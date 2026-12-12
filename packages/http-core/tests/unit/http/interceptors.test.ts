@@ -99,6 +99,23 @@ describe('InterceptorManager & runInterceptorPipeline', () => {
         expect(spy).not.toHaveBeenCalled();
     });
 
+    it('keeps a second registration of the same interceptor intact when the first unsubscribe is called twice', async () => {
+        const manager = new InterceptorManager();
+        const spy = vi.fn<(req: NormalizedRequest) => void>();
+        const shared = (req: NormalizedRequest, next: (r: NormalizedRequest) => Promise<HttpResponse<unknown>>) => {
+            spy(req);
+            return next(req);
+        };
+        const removeFirst = manager.use(shared);
+        manager.use(shared);
+
+        removeFirst();
+        removeFirst();
+        await runInterceptorPipeline(manager.snapshot(), createRequest(), async () => createOkResponse());
+
+        expect(spy).toHaveBeenCalledTimes(1);
+    });
+
     it('allows an interceptor to recover from a 401 error and retry with a refreshed token', async () => {
         let attempts = 0;
         const manager = new InterceptorManager([

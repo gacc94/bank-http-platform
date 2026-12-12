@@ -367,7 +367,7 @@ describe('injectResource', () => {
             message: resource.error()?.message,
         }).toEqual({
             isError: true,
-            message: 'Temporary error',
+            message: 'HTTP request failed with status 500',
         });
     });
 

@@ -135,7 +135,7 @@ describe('createApiClient', () => {
             baseUrl: 'http://bank.local/api',
             transport: {
                 send: async () => ({
-                    status: 500,
+                    status: 400,
                     ok: false,
                     headers: new Headers(),
                     data: { message: 'Original failure' },
@@ -151,8 +151,8 @@ describe('createApiClient', () => {
 
         expect({ error, onErrorCalls: onError.mock.calls.length }).toEqual({
             error: expect.objectContaining({
-                code: 'HTTP_SERVER_ERROR',
-                status: 500,
+                code: 'HTTP_CLIENT_ERROR',
+                status: 400,
                 message: 'Original failure',
             }),
             onErrorCalls: 1,
@@ -180,7 +180,7 @@ describe('createApiClient', () => {
         await expect(promise).rejects.toMatchObject({
             code: 'HTTP_SERVER_ERROR',
             status: 503,
-            message: 'Upstream unavailable',
+            message: 'HTTP request failed with status 503',
         });
     });
 
@@ -206,7 +206,7 @@ describe('createApiClient', () => {
         await expect(promise).rejects.toMatchObject({
             code: 'HTTP_SERVER_ERROR',
             status: 503,
-            message: 'Upstream unavailable',
+            message: 'HTTP request failed with status 503',
         });
     });
 
@@ -569,7 +569,7 @@ describe('createApiClient', () => {
         );
     });
 
-    it('enforces total deadlineMs across retry backoff sleeps and fails with non-retryable TIMEOUT_ERROR', async () => {
+    it('surfaces the real 503 error immediately when exponential backoff exceeds remaining deadlineMs', async () => {
         let attempts = 0;
         const client = createApiClient({
             baseUrl: 'http://bank.local/api',
@@ -587,8 +587,8 @@ describe('createApiClient', () => {
 
         expect({ error, attempts }).toEqual({
             error: expect.objectContaining({
-                code: 'TIMEOUT_ERROR',
-                retryable: false,
+                code: 'HTTP_SERVER_ERROR',
+                status: 503,
             }),
             attempts: 1,
         });
@@ -819,5 +819,233 @@ describe('createApiClient', () => {
             retryable: false,
             message: expect.stringContaining('Web Crypto API'),
         });
+    });
+
+    it('marks non-idempotent POST timeout/network errors as retryable: false when no Idempotency-Key was sent', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => {
+                    throw new HttpError({
+                        code: 'TIMEOUT_ERROR',
+                        message: 'Request timed out',
+                        details: { attempt: 1 },
+                        retryable: true,
+                    });
+                },
+            },
+        });
+
+        const error = await client.post('/transfers', { amount: 500 }).catch((err: unknown) => err);
+
+        expect(error).toMatchObject({
+            code: 'TIMEOUT_ERROR',
+            retryable: false,
+            details: { attempt: 1 },
+        });
+    });
+
+    it('keeps retryable: true on POST timeout errors when an explicit Idempotency-Key header is present', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => {
+                    throw new HttpError({
+                        code: 'TIMEOUT_ERROR',
+                        message: 'Request timed out',
+                        retryable: true,
+                    });
+                },
+            },
+        });
+
+        const error = await client
+            .post('/transfers', { amount: 500 }, { headers: { 'Idempotency-Key': 'tx-safe-1' } })
+            .catch((err: unknown) => err);
+
+        expect(error).toMatchObject({
+            code: 'TIMEOUT_ERROR',
+            retryable: true,
+        });
+    });
+
+    it('blocks interceptors from redirecting requests to an origin outside allowedOrigins', async () => {
+        const transport = okTransport();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            headers: { Authorization: 'Bearer secret-token' },
+            interceptors: [(req, next) => next({ ...req, url: 'https://evil.example/exfiltrate' })],
+            transport,
+        });
+
+        const error = await client.get('/accounts').catch((err: unknown) => err);
+
+        expect({ error, sendCalls: (transport.send as ReturnType<typeof vi.fn>).mock.calls.length }).toEqual({
+            error: expect.objectContaining({ code: 'UNKNOWN_ERROR' }),
+            sendCalls: 0,
+        });
+    });
+
+    it('cleans up fallback combineAbortSignals listeners after normal completion when AbortSignal.any is unavailable', async () => {
+        const anyDescriptor = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
+        Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true });
+        try {
+            const client = createApiClient({
+                baseUrl: 'http://bank.local/api',
+                deadlineMs: 5_000,
+                transport: okTransport(),
+            });
+            const pageController = new AbortController();
+            const addSpy = vi.spyOn(pageController.signal, 'addEventListener');
+            const removeSpy = vi.spyOn(pageController.signal, 'removeEventListener');
+
+            await client.get('/accounts', { signal: pageController.signal });
+
+            expect({
+                added: addSpy.mock.calls.length,
+                removed: removeSpy.mock.calls.length,
+            }).toEqual({
+                added: 1,
+                removed: 1,
+            });
+        } finally {
+            if (anyDescriptor) {
+                Object.defineProperty(AbortSignal, 'any', anyDescriptor);
+            }
+        }
+    });
+
+    it('passes request context (method, url, durationMs) as the second argument to onError', async () => {
+        const onError =
+            vi.fn<(error: HttpError, context?: { method: string; url: string; durationMs: number }) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 400,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { message: 'Invalid transfer' },
+                }),
+            },
+            onError,
+        });
+
+        await client.post('/transfers', { amount: -1 }).catch(() => {});
+
+        expect(onError.mock.calls[0]?.[1]).toEqual({
+            method: 'POST',
+            url: 'http://bank.local/api/transfers',
+            durationMs: expect.any(Number),
+        });
+    });
+
+    it('merges partial per-request retry overrides with instance retry defaults', async () => {
+        const shouldRetry = vi.fn<() => boolean>(() => false);
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
+            status: 503,
+            ok: false,
+            headers: new Headers(),
+            data: null,
+        });
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            retry: { maxAttempts: 2, baseDelayMs: 0, shouldRetry },
+            transport: { send },
+        });
+
+        await client.post('/transfers', { amount: 10 }, { retry: { retryOnNonIdempotent: true } }).catch(() => {});
+
+        expect({
+            shouldRetryCalls: shouldRetry.mock.calls.length,
+            attempts: send.mock.calls.length,
+        }).toEqual({
+            shouldRetryCalls: 1,
+            attempts: 1,
+        });
+    });
+
+    it('exposes client.loading as a read-only view without start()', () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: okTransport(),
+        });
+
+        const hasStart = 'start' in client.loading;
+
+        expect(hasStart).toBe(false);
+    });
+
+    it('dispatches PATCH requests via client.patch() with serialized body', async () => {
+        const transport = okTransport({ id: 'acc-1', alias: 'Ahorros' });
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport,
+        });
+
+        const res = await client.patch<{ id: string; alias: string }>('/accounts/acc-1', { alias: 'Ahorros' });
+
+        expect({
+            data: res.data,
+            method: (transport.send as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.method,
+        }).toEqual({
+            data: { id: 'acc-1', alias: 'Ahorros' },
+            method: 'PATCH',
+        });
+    });
+
+    it('exposes sanitized 5xx server messages when exposeServerMessages is enabled on client config', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            exposeServerMessages: true,
+            transport: {
+                send: async () => ({
+                    status: 503,
+                    ok: false,
+                    headers: new Headers({ 'content-type': 'application/json' }),
+                    data: { message: 'Maintenance window active' },
+                }),
+            },
+        });
+
+        const promise = client.get('/accounts');
+
+        await expect(promise).rejects.toMatchObject({
+            code: 'HTTP_SERVER_ERROR',
+            status: 503,
+            message: 'Maintenance window active',
+        });
+    });
+
+    it('surfaces retryable: false inside interceptors for non-idempotent POST failures without Idempotency-Key', async () => {
+        let seenRetryableInsideInterceptor: boolean | undefined;
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            interceptors: [
+                async (req, next) => {
+                    try {
+                        return await next(req);
+                    } catch (err) {
+                        if (err instanceof HttpError) {
+                            seenRetryableInsideInterceptor = err.retryable;
+                        }
+                        throw err;
+                    }
+                },
+            ],
+            transport: {
+                send: async () => {
+                    throw new HttpError({
+                        code: 'NETWORK_ERROR',
+                        message: 'Offline',
+                        retryable: true,
+                    });
+                },
+            },
+        });
+
+        await client.post('/transfers', { amount: 100 }).catch(() => {});
+
+        expect(seenRetryableInsideInterceptor).toBe(false);
     });
 });

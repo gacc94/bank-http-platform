@@ -116,6 +116,21 @@ describe('FetchTransport', () => {
         expect({ status: raw.status, data: raw.data }).toEqual({ status: 204, data: null });
     });
 
+    it('treats body: null as absent instead of serializing the literal string "null"', async () => {
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+        const transport = new FetchTransport(fetchMock);
+
+        await transport.send(createRequest({ method: 'POST', body: null }));
+
+        expect({
+            body: fetchMock.mock.calls[0]?.[1]?.body,
+            headers: fetchMock.mock.calls[0]?.[1]?.headers,
+        }).toEqual({
+            body: undefined,
+            headers: { Accept: 'application/json' },
+        });
+    });
+
     it('returns plain text as string when response Content-Type is not JSON', async () => {
         const fetchMock = vi
             .fn<typeof fetch>()

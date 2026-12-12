@@ -14,8 +14,14 @@ export class InterceptorManager {
 
     use(interceptor: HttpInterceptor): () => void {
         this.items.push(interceptor);
+        let active = true;
 
         return () => {
+            if (!active) {
+                return;
+            }
+            active = false;
+
             const index = this.items.indexOf(interceptor);
             if (index >= 0) {
                 this.items.splice(index, 1);

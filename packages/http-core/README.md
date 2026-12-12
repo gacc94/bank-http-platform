@@ -1,6 +1,6 @@
 # @bank-http/core
 
-Cliente HTTP en TypeScript independiente de frameworks y sin dependencias de producción. Estandariza operaciones REST (`GET`, `POST`, `PUT`, `DELETE`), interceptores, reintentos con `Retry-After`, manejo de errores (`HttpError`), validación de respuestas (`parse`) y estado de carga (`loading`).
+Cliente HTTP en TypeScript independiente de frameworks y sin dependencias de producción. Estandariza operaciones REST (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`), interceptores, reintentos con `Retry-After`, manejo de errores (`HttpError`), validación de respuestas (`parse`) y estado de carga (`loading`).
 
 Para integración directa con frameworks:
 
@@ -91,15 +91,15 @@ try {
 }
 ```
 
-| `error.code`        | Causa                                                 | Reintentable                     |
-| ------------------- | ----------------------------------------------------- | -------------------------------- |
-| `NETWORK_ERROR`     | Error de red o transporte                             | Sí                               |
-| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total   | Sí (intento) / No (`deadlineMs`) |
-| `ABORTED_ERROR`     | Cancelación vía `AbortSignal` (no dispara `onError`)  | No                               |
-| `HTTP_CLIENT_ERROR` | Respuestas `4xx`                                      | Solo `408` y `429`               |
-| `HTTP_SERVER_ERROR` | Respuestas `5xx`                                      | `502`, `503` y `504`             |
-| `PARSE_ERROR`       | JSON inválido en `2xx` o excepción lanzada en `parse` | No                               |
-| `UNKNOWN_ERROR`     | Error no clasificado                                  | No                               |
+| `error.code`        | Causa                                                 | Reintentable                                                     |
+| ------------------- | ----------------------------------------------------- | ---------------------------------------------------------------- |
+| `NETWORK_ERROR`     | Error de red o transporte                             | Sí en métodos idempotentes o con `Idempotency-Key`               |
+| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total   | Sí (intento idempotente / `Idempotency-Key`) / No (`deadlineMs`) |
+| `ABORTED_ERROR`     | Cancelación vía `AbortSignal` (no dispara `onError`)  | No                                                               |
+| `HTTP_CLIENT_ERROR` | Respuestas `4xx`                                      | Solo `408` y `429` (idempotentes o con `Idempotency-Key`)        |
+| `HTTP_SERVER_ERROR` | Respuestas `5xx` (mensajes internos enmascarados)     | `502`, `503` y `504` (idempotentes o con `Idempotency-Key`)      |
+| `PARSE_ERROR`       | JSON inválido en `2xx` o excepción lanzada en `parse` | No                                                               |
+| `UNKNOWN_ERROR`     | Error no clasificado                                  | No                                                               |
 
 ### 4. Estado de carga (`api.loading`)
 
@@ -135,8 +135,13 @@ export const api = createApiClient({
     ],
     errorMapper: (error: HttpError) =>
         error.status === 503 ? error.with({ message: 'Servicio temporalmente no disponible.' }) : error,
-    onError: (error) => {
-        telemetry.captureException(error, { correlationId: error.correlationId });
+    onError: (error, context) => {
+        telemetry.captureException(error, {
+            correlationId: error.correlationId,
+            method: context?.method,
+            url: context?.url,
+            durationMs: context?.durationMs,
+        });
     },
 });
 ```

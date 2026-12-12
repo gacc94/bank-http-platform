@@ -11,13 +11,15 @@ export function isIdempotentMethod(method: HttpMethod): boolean {
 
 /**
  * Computes the bounded backoff delay before the next retry attempt, or returns
- * `null` when retrying would violate the server's `Retry-After` window.
+ * `null` when retrying would violate the server's `Retry-After` window or
+ * exceed the remaining `deadlineAt` budget.
  *
  * - If the server sent `Retry-After` (`error.retryAfterMs`) and it exceeds
  *   `maxDelayMs` or the remaining `deadlineAt` budget, returns `null` so the
  *   client surfaces the `429`/`503` immediately instead of retrying prematurely.
  * - Otherwise applies capped exponential backoff with optional full jitter
- *   (`jitter: true` by default) to prevent *thundering herd* retries.
+ *   (`jitter: true` by default) to prevent *thundering herd* retries, also
+ *   returning `null` if the computed delay would exceed `deadlineAt`.
  */
 export function computeRetryDelayMs(
     error: HttpError,
@@ -39,11 +41,12 @@ export function computeRetryDelayMs(
     }
 
     const exponentialCap = Math.min(Math.max(0, baseDelayMs) * 2 ** attempt, maxDelayMs);
-    if (exponentialCap <= 0) {
-        return 0;
+    const delayMs = exponentialCap <= 0 ? 0 : jitter ? Math.round(Math.random() * exponentialCap) : exponentialCap;
+    if (deadlineAt !== undefined && Date.now() + delayMs >= deadlineAt) {
+        return null;
     }
 
-    return jitter ? Math.round(Math.random() * exponentialCap) : exponentialCap;
+    return delayMs;
 }
 
 /**

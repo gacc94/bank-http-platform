@@ -1,4 +1,4 @@
-import type { RawResponse } from './types';
+import type { HttpMethod, RawResponse } from './types';
 
 /**
  * Uniform error taxonomy exposed to every consumer regardless of framework or
@@ -31,6 +31,32 @@ export interface HttpErrorOptions {
 const HTTP_ERROR_SYMBOL = Symbol.for('@bank-http/core.http-error');
 const MAX_PLAIN_ERROR_MESSAGE_LENGTH = 200;
 const MARKUP_PREFIX_RE = /^\s*<[!a-z?/]/i;
+
+export interface SerializedHttpError {
+    readonly name: string;
+    readonly code: HttpErrorCode;
+    readonly message: string;
+    readonly status?: number;
+    readonly correlationId?: string;
+    readonly retryable: boolean;
+    readonly retryAfterMs?: number;
+}
+
+export interface ExtractErrorMessageOptions {
+    /**
+     * When `true`, allows extracting sanitized messages from `5xx` server responses.
+     * Defaults to `false` so internal server diagnostics (e.g. SQL errors or stack
+     * traces) never leak into user-facing `error.message` (the raw payload stays in
+     * `error.details`).
+     */
+    readonly exposeServerMessages?: boolean;
+}
+
+export interface HttpErrorContext {
+    readonly method: HttpMethod;
+    readonly url: string;
+    readonly durationMs: number;
+}
 
 export class HttpError extends Error {
     readonly [HTTP_ERROR_SYMBOL] = true;
@@ -69,6 +95,23 @@ export class HttpError extends Error {
             retryAfterMs: 'retryAfterMs' in overrides ? overrides.retryAfterMs : this.retryAfterMs,
             cause: 'cause' in overrides ? overrides.cause : (this.cause ?? this),
         });
+    }
+
+    /**
+     * Returns a log-safe JSON representation including `message` (which is
+     * non-enumerable on `Error`) while excluding raw `details` and `cause` to
+     * avoid leaking backend PII or stack internals into structured logs.
+     */
+    toJSON(): SerializedHttpError {
+        return {
+            name: this.name,
+            code: this.code,
+            message: this.message,
+            ...(this.status !== undefined ? { status: this.status } : {}),
+            ...(this.correlationId !== undefined ? { correlationId: this.correlationId } : {}),
+            retryable: this.retryable,
+            ...(this.retryAfterMs !== undefined ? { retryAfterMs: this.retryAfterMs } : {}),
+        };
     }
 }
 
@@ -118,12 +161,24 @@ function sanitizeErrorMessageText(value: string): string | undefined {
  * Extracts a safe, human-readable error message from common REST error envelopes
  * (including RFC 7807 Problem Details `detail`/`title` and `{ message }`).
  *
- * Security hardening: both `text/plain` bodies and JSON error fields (`message`,
- * `detail`, `error`, `title`) reject HTML/XML markup and are truncated to 200
- * characters so raw error pages or backend stack traces never leak into UI
- * messages (the full raw payload remains available in `error.details`).
+ * Security hardening:
+ * - For `5xx` responses, returns a generic status message by default unless
+ *   `options.exposeServerMessages` is `true`, preventing internal backend errors
+ *   (e.g. SQL errors or stack traces) from leaking into UI messages.
+ * - For `4xx` responses (or when `exposeServerMessages` is enabled), rejects
+ *   HTML/XML markup and truncates text to 200 characters (the full raw payload
+ *   always remains available in `error.details`).
  */
-export function extractErrorMessage(payload: unknown, status: number, contentType?: string | null): string {
+export function extractErrorMessage(
+    payload: unknown,
+    status: number,
+    contentType?: string | null,
+    options?: ExtractErrorMessageOptions,
+): string {
+    if (status >= 500 && options?.exposeServerMessages !== true) {
+        return `HTTP request failed with status ${status}`;
+    }
+
     if (typeof payload === 'string') {
         const isPlainTextAllowed =
             contentType === undefined || contentType === null || contentType.toLowerCase().includes('text/plain');
@@ -154,7 +209,11 @@ export function extractErrorMessage(payload: unknown, status: number, contentTyp
     return `HTTP request failed with status ${status}`;
 }
 
-export function createHttpStatusError(raw: RawResponse, correlationId: string): HttpError {
+export function createHttpStatusError(
+    raw: RawResponse,
+    correlationId: string,
+    options?: ExtractErrorMessageOptions,
+): HttpError {
     const isServerError = raw.status >= 500;
     const isRetryable =
         raw.status === 408 || raw.status === 429 || raw.status === 502 || raw.status === 503 || raw.status === 504;
@@ -163,7 +222,7 @@ export function createHttpStatusError(raw: RawResponse, correlationId: string): 
     return new HttpError({
         code: isServerError ? 'HTTP_SERVER_ERROR' : 'HTTP_CLIENT_ERROR',
         status: raw.status,
-        message: extractErrorMessage(raw.data, raw.status, raw.headers.get('content-type')),
+        message: extractErrorMessage(raw.data, raw.status, raw.headers.get('content-type'), options),
         details: raw.data,
         correlationId,
         retryable: isRetryable,
@@ -173,7 +232,7 @@ export function createHttpStatusError(raw: RawResponse, correlationId: string): 
 
 export type HttpErrorMapper = (error: HttpError) => HttpError;
 
-export type HttpErrorHandler = (error: HttpError) => void | Promise<void>;
+export type HttpErrorHandler = (error: HttpError, context?: HttpErrorContext) => void | Promise<void>;
 
 /**
  * Composes multiple domain error mappers in registration order into a single
@@ -206,10 +265,10 @@ export function composeErrorHandlers(handlers: readonly HttpErrorHandler[]): Htt
         return undefined;
     }
     const pipeline = [...handlers];
-    return async (error: HttpError): Promise<void> => {
+    return async (error: HttpError, context?: HttpErrorContext): Promise<void> => {
         for (const handler of pipeline) {
             try {
-                await handler(error);
+                await handler(error, context);
             } catch {
                 // Isolate individual error handlers so one broken observer
                 // cannot prevent sibling handlers from running.
