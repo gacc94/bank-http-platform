@@ -32,6 +32,7 @@ export {
     composeErrorMappers,
     createHttpStatusError,
     createParseError,
+    createProblemDetailsMapper,
     createRequestError,
     extractErrorMessage,
     extractServerRequestId,
@@ -40,6 +41,8 @@ export {
     isHttpError,
     isValidationError,
     normalizeUnknownError,
+    problemDetailsMapper,
+    safe,
     type ComposeErrorMappersOptions,
     type CreateParseErrorMetadata,
     type CreateRequestErrorMetadata,
@@ -53,6 +56,8 @@ export {
     type HttpErrorOptions,
     type HttpErrorOutcome,
     type NormalizeUnknownErrorOptions,
+    type ProblemDetailsMapperOptions,
+    type SafeResult,
     type SerializedHttpError,
 } from './http/errors';
 export { InterceptorManager, runInterceptorPipeline } from './http/interceptors';

@@ -32,13 +32,13 @@ export type HttpErrorCode =
  */
 export type HttpErrorOutcome = 'not_sent' | 'unknown' | 'rejected' | 'succeeded';
 
-export interface HttpErrorOptions {
+export interface HttpErrorOptions<TReason extends string = string> {
     code: HttpErrorCode;
     message: string;
     status?: number;
     outcome?: HttpErrorOutcome;
     /** Domain-level error code populated by `errorMapper` (e.g. `'INSUFFICIENT_FUNDS'`). */
-    reason?: string;
+    reason?: TReason;
     details?: unknown;
     correlationId?: string;
     /** Server-generated trace/request identifier extracted from response headers (e.g. `X-Request-Id`). */
@@ -53,13 +53,13 @@ export interface HttpErrorOptions {
 // boundaries or multiple module evaluations where `instanceof` alone can fail.
 const HTTP_ERROR_SYMBOL = Symbol.for('@bank-http/core.http-error');
 
-export interface SerializedHttpError {
+export interface SerializedHttpError<TReason extends string = string> {
     readonly name: string;
     readonly code: HttpErrorCode;
     readonly message: string;
     readonly status?: number;
     readonly outcome?: HttpErrorOutcome;
-    readonly reason?: string;
+    readonly reason?: TReason;
     readonly correlationId?: string;
     readonly serverRequestId?: string;
     readonly retryable: boolean;
@@ -83,19 +83,19 @@ export type HttpErrorMapper = (error: HttpError) => HttpError;
 
 export type HttpErrorHandler = (error: HttpError, context?: HttpErrorContext) => void | Promise<void>;
 
-export class HttpError extends Error {
+export class HttpError<TReason extends string = string> extends Error {
     readonly [HTTP_ERROR_SYMBOL] = true;
     readonly code: HttpErrorCode;
     readonly status?: number;
     readonly outcome?: HttpErrorOutcome;
-    readonly reason?: string;
+    readonly reason?: TReason;
     declare readonly details?: unknown;
     readonly correlationId?: string;
     readonly serverRequestId?: string;
     readonly retryable: boolean;
     readonly retryAfterMs?: number;
 
-    constructor(options: HttpErrorOptions) {
+    constructor(options: HttpErrorOptions<TReason>) {
         super(options.message, { cause: options.cause });
         this.name = 'HttpError';
         this.code = options.code;
@@ -125,13 +125,15 @@ export class HttpError extends Error {
      * fields overridden. Safer than `{ ...error }`, which drops non-enumerable
      * `Error` properties such as `message`, `details`, and `cause`.
      */
-    with(overrides: Partial<HttpErrorOptions>): HttpError {
-        const next = new HttpError({
+    with<TNextReason extends string = TReason>(
+        overrides: Partial<HttpErrorOptions<TNextReason>>,
+    ): HttpError<TNextReason> {
+        const next = new HttpError<TNextReason>({
             code: overrides.code ?? this.code,
             message: overrides.message ?? this.message,
             status: 'status' in overrides ? overrides.status : this.status,
             outcome: 'outcome' in overrides ? overrides.outcome : this.outcome,
-            reason: 'reason' in overrides ? overrides.reason : this.reason,
+            reason: ('reason' in overrides ? overrides.reason : this.reason) as TNextReason | undefined,
             details: 'details' in overrides ? overrides.details : this.details,
             correlationId: 'correlationId' in overrides ? overrides.correlationId : this.correlationId,
             serverRequestId: 'serverRequestId' in overrides ? overrides.serverRequestId : this.serverRequestId,
@@ -150,7 +152,7 @@ export class HttpError extends Error {
      * non-enumerable on `Error`) while excluding raw `details` and `cause` to
      * avoid leaking backend PII or stack internals into structured logs.
      */
-    toJSON(): SerializedHttpError {
+    toJSON(): SerializedHttpError<TReason> {
         return {
             name: this.name,
             code: this.code,
@@ -166,7 +168,7 @@ export class HttpError extends Error {
     }
 }
 
-export function isHttpError(error: unknown): error is HttpError {
+export function isHttpError<TReason extends string = string>(error: unknown): error is HttpError<TReason> {
     return (
         error instanceof HttpError ||
         (typeof error === 'object' &&
@@ -177,11 +179,11 @@ export function isHttpError(error: unknown): error is HttpError {
 }
 
 /** Returns `true` when `error` is an `HttpError` with an authentication/authorization status (`401` or `403`). */
-export function isAuthError(error: unknown): error is HttpError {
-    return isHttpError(error) && (error.status === 401 || error.status === 403);
+export function isAuthError<TReason extends string = string>(error: unknown): error is HttpError<TReason> {
+    return isHttpError<TReason>(error) && (error.status === 401 || error.status === 403);
 }
 
 /** Returns `true` when `error` is an `HttpError` with a client validation status (`400` or `422`). */
-export function isValidationError(error: unknown): error is HttpError {
-    return isHttpError(error) && (error.status === 400 || error.status === 422);
+export function isValidationError<TReason extends string = string>(error: unknown): error is HttpError<TReason> {
+    return isHttpError<TReason>(error) && (error.status === 400 || error.status === 422);
 }

@@ -16,8 +16,10 @@ import type {
     HttpResourceStatus,
     PlatformFnMutationConfig,
     PlatformRequestMutationConfig,
+    ProblemDetailsMapperOptions,
     ResourceFetcherFn,
     ResourceRequest,
+    SafeResult,
     UnwrapHttpResponse,
 } from '../../src/index';
 
@@ -37,6 +39,8 @@ interface AngularPublicTypeContract {
     unwrappedResponse: UnwrapHttpResponse<HttpPlatformResponse<number>>;
     requestMutationBuilder: PlatformRequestMutationConfig<number, string>['request'];
     fnMutationBuilder: PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn'];
+    problemDetailsOptions: ProblemDetailsMapperOptions;
+    safeResult: SafeResult<number, 'INSUFFICIENT_FUNDS'>;
 }
 
 interface ExpectedAngularPublicTypeContract {
@@ -55,6 +59,8 @@ interface ExpectedAngularPublicTypeContract {
     unwrappedResponse: number;
     requestMutationBuilder: (...args: never[]) => unknown;
     fnMutationBuilder: (...args: never[]) => unknown;
+    problemDetailsOptions: ProblemDetailsMapperOptions;
+    safeResult: SafeResult<number, 'INSUFFICIENT_FUNDS'>;
 }
 
 describe('@bank-http/angular public API surface', () => {
@@ -66,6 +72,7 @@ describe('@bank-http/angular public API surface', () => {
             'HttpError',
             'PlatformClient',
             'createPlatformClient',
+            'createProblemDetailsMapper',
             'encodePath',
             'injectApiClient',
             'injectHttpLoading',
@@ -76,7 +83,9 @@ describe('@bank-http/angular public API surface', () => {
             'isHttpError',
             'isPlatformClient',
             'isValidationError',
+            'problemDetailsMapper',
             'provideHttpPlatform',
+            'safe',
             'withHttpErrorHandler',
             'withHttpErrorMapper',
             'withHttpInterceptors',

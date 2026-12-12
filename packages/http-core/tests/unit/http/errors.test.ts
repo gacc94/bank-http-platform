@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import {
     HttpError,
@@ -6,6 +6,7 @@ import {
     composeErrorMappers,
     createHttpStatusError,
     createParseError,
+    createProblemDetailsMapper,
     createRequestError,
     extractErrorMessage,
     finalizeError,
@@ -13,6 +14,9 @@ import {
     isHttpError,
     isValidationError,
     normalizeUnknownError,
+    problemDetailsMapper,
+    safe,
+    type SafeResult,
 } from '../../../src/index';
 
 describe('isHttpError', () => {
@@ -1061,6 +1065,153 @@ describe('finalizeError', () => {
             reason: 'INSUFFICIENT_FUNDS',
             message: 'Mapped: INSUFFICIENT_FUNDS',
             mapperError: boom,
+        });
+    });
+});
+
+type BankReason = 'INSUFFICIENT_FUNDS' | 'DAILY_LIMIT_EXCEEDED' | 'ACCOUNT_BLOCKED';
+
+describe('typed HttpError<TReason>', () => {
+    it('narrows reason across HttpError<TReason>, error.with(), and type-guard helpers', () => {
+        const candidate: unknown = new HttpError<BankReason>({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            reason: 'INSUFFICIENT_FUNDS',
+            message: 'Saldo insuficiente',
+        });
+
+        const narrowed = isHttpError<BankReason>(candidate) ? candidate.with({ message: 'Actualizado' }) : undefined;
+
+        expectTypeOf(narrowed?.reason).toEqualTypeOf<BankReason | undefined>();
+    });
+});
+
+describe('problemDetailsMapper & createProblemDetailsMapper', () => {
+    it('extracts symbolic reason from RFC 9457 code or errorCode fields', () => {
+        const fromCode = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            message: 'Saldo insuficiente',
+            details: { type: 'about:blank', status: 422, code: 'INSUFFICIENT_FUNDS', detail: 'Saldo insuficiente' },
+        });
+        const fromErrorCode = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 409,
+            message: 'Duplicate',
+            details: { errorCode: 'DUPLICATE_REQUEST' },
+        });
+
+        const mapped = {
+            code: problemDetailsMapper(fromCode).reason,
+            errorCode: problemDetailsMapper(fromErrorCode).reason,
+        };
+
+        expect(mapped).toEqual({
+            code: 'INSUFFICIENT_FUNDS',
+            errorCode: 'DUPLICATE_REQUEST',
+        });
+    });
+
+    it('falls back to RFC 9457 type URI slug (stripping query PII), normalizes it, and ignores about:blank', () => {
+        const mapper = createProblemDetailsMapper({
+            normalizeReason: (raw) => raw.toUpperCase().replaceAll('-', '_'),
+        });
+        const fromTypeUrl = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            message: 'Insufficient funds',
+            details: { type: 'https://api.bank.local/problems/insufficient-funds?dni=12345678' },
+        });
+        const fromAboutBlank = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 400,
+            message: 'Bad request',
+            details: { type: 'about:blank', detail: 'Invalid input' },
+        });
+
+        const mapped = {
+            fromTypeUrl: mapper(fromTypeUrl).reason,
+            fromAboutBlank: mapper(fromAboutBlank).reason,
+        };
+
+        expect(mapped).toEqual({
+            fromTypeUrl: 'INSUFFICIENT_FUNDS',
+            fromAboutBlank: undefined,
+        });
+    });
+
+    it('rejects non-symbolic prose/HTML payloads and preserves an existing error.reason untouched', () => {
+        const withProseCode = new HttpError({
+            code: 'HTTP_SERVER_ERROR',
+            status: 500,
+            message: 'HTTP request failed with status 500',
+            details: { code: 'ORA-00942: table BANK.TX does not exist <script>' },
+        });
+        const alreadyMapped = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            reason: 'EXISTING_REASON',
+            message: 'Already mapped',
+            details: { code: 'OTHER_CODE' },
+        });
+        const noStatusNetwork = new HttpError({
+            code: 'NETWORK_ERROR',
+            message: 'Offline',
+            details: { code: 'SHOULD_NOT_MAP' },
+        });
+
+        const mapped = {
+            prose: problemDetailsMapper(withProseCode).reason,
+            existing: problemDetailsMapper(alreadyMapped).reason,
+            network: problemDetailsMapper(noStatusNetwork).reason,
+        };
+
+        expect(mapped).toEqual({
+            prose: undefined,
+            existing: 'EXISTING_REASON',
+            network: undefined,
+        });
+    });
+});
+
+describe('safe()', () => {
+    it('returns { ok: true, data, error: undefined } when the promise fulfills', async () => {
+        const result: SafeResult<{ id: string }> = await safe(Promise.resolve({ id: 'tx-1' }));
+
+        expect(result).toEqual({
+            ok: true,
+            data: { id: 'tx-1' },
+            error: undefined,
+        });
+    });
+
+    it('returns { ok: false, data: undefined, error: HttpError } preserving HttpError metadata and normalizing raw rejections', async () => {
+        const httpFailure = new HttpError<BankReason>({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            outcome: 'rejected',
+            reason: 'DAILY_LIMIT_EXCEEDED',
+            message: 'Limit exceeded',
+        });
+        const rawFailure = new Error('unexpected boom');
+
+        const fromHttp = await safe<string, BankReason>(Promise.reject(httpFailure));
+        const fromRaw = await safe<string>(Promise.reject(rawFailure));
+
+        expect({
+            fromHttpOk: fromHttp.ok,
+            fromHttpError: fromHttp.error,
+            fromRawOk: fromRaw.ok,
+            fromRawCode: fromRaw.error?.code,
+            fromRawMessage: fromRaw.error?.message,
+            fromRawCause: fromRaw.error?.cause,
+        }).toEqual({
+            fromHttpOk: false,
+            fromHttpError: httpFailure,
+            fromRawOk: false,
+            fromRawCode: 'UNKNOWN_ERROR',
+            fromRawMessage: 'Unexpected HTTP error',
+            fromRawCause: rawFailure,
         });
     });
 });

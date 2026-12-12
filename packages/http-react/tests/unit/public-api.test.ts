@@ -15,8 +15,10 @@ import type {
     HttpResourceStatus,
     PlatformFnMutationConfig,
     PlatformRequestMutationConfig,
+    ProblemDetailsMapperOptions,
     ResourceFetcherFn,
     ResourceRequest,
+    SafeResult,
     UnwrapHttpResponse,
 } from '../../src/index';
 
@@ -35,6 +37,8 @@ interface ReactPublicTypeContract {
     unwrappedResponse: UnwrapHttpResponse<HttpPlatformResponse<number>>;
     requestMutationBuilder: PlatformRequestMutationConfig<number, string>['request'];
     fnMutationBuilder: PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn'];
+    problemDetailsOptions: ProblemDetailsMapperOptions;
+    safeResult: SafeResult<number, 'INSUFFICIENT_FUNDS'>;
 }
 
 interface ExpectedReactPublicTypeContract {
@@ -52,6 +56,8 @@ interface ExpectedReactPublicTypeContract {
     unwrappedResponse: number;
     requestMutationBuilder: (...args: never[]) => unknown;
     fnMutationBuilder: (...args: never[]) => unknown;
+    problemDetailsOptions: ProblemDetailsMapperOptions;
+    safeResult: SafeResult<number, 'INSUFFICIENT_FUNDS'>;
 }
 
 describe('@bank-http/react public API surface', () => {
@@ -63,11 +69,14 @@ describe('@bank-http/react public API surface', () => {
             'HttpPlatformProvider',
             'PlatformClient',
             'createPlatformClient',
+            'createProblemDetailsMapper',
             'encodePath',
             'isAuthError',
             'isHttpError',
             'isPlatformClient',
             'isValidationError',
+            'problemDetailsMapper',
+            'safe',
             'useApiClient',
             'useHttpLoading',
             'useMutation',

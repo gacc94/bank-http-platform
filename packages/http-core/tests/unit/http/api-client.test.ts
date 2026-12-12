@@ -7,6 +7,8 @@ import {
     createApiClient,
     isApiClient,
     isHttpResponse,
+    problemDetailsMapper,
+    safe,
     unwrapResponseData,
     type HttpErrorContext,
     type HttpTransport,
@@ -1464,6 +1466,45 @@ describe('createApiClient', () => {
                 { handler: 'second', reason: 'DAILY_LIMIT_EXCEEDED', mapperError: mapperCrash },
                 { handler: 'third', reason: 'DAILY_LIMIT_EXCEEDED', mapperError: mapperCrash },
             ],
+        });
+    });
+
+    it('integrates safe() with problemDetailsMapper and typed reasons end-to-end', async () => {
+        type TransferReason = 'INSUFFICIENT_FUNDS' | 'ACCOUNT_BLOCKED';
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 422,
+                    ok: false,
+                    headers: new Headers({ 'content-type': 'application/problem+json' }),
+                    data: {
+                        type: 'https://api.bank.local/problems/insufficient-funds',
+                        status: 422,
+                        code: 'INSUFFICIENT_FUNDS',
+                        detail: 'Saldo insuficiente',
+                    },
+                }),
+            },
+            errorMapper: [problemDetailsMapper],
+        });
+
+        const result = await safe<unknown, TransferReason>(client.post('/transfers', { amount: 99_999 }));
+
+        expect({
+            ok: result.ok,
+            code: result.error?.code,
+            status: result.error?.status,
+            outcome: result.error?.outcome,
+            reason: result.error?.reason,
+            message: result.error?.message,
+        }).toEqual({
+            ok: false,
+            code: 'HTTP_CLIENT_ERROR',
+            status: 422,
+            outcome: 'rejected',
+            reason: 'INSUFFICIENT_FUNDS',
+            message: 'Saldo insuficiente',
         });
     });
 });

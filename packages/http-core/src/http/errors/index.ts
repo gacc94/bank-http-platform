@@ -24,3 +24,5 @@ export {
     type SerializedHttpError,
 } from './http-error';
 export { extractErrorMessage, type ExtractErrorMessageOptions } from './messages';
+export { createProblemDetailsMapper, problemDetailsMapper, type ProblemDetailsMapperOptions } from './problem-details';
+export { safe, type SafeResult } from './safe';
