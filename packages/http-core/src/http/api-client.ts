@@ -79,6 +79,8 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
         let signalCleanup: (() => void) | undefined;
         let deadlineTimedOut = false;
         let dispatched = false;
+        let lastResponseStatus: number | undefined;
+        let lastServerRequestId: string | undefined;
         let lastMethod = method;
         let lastUrl = path;
         let lastHeaders: Record<string, string> = {};
@@ -207,6 +209,8 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
 
                     let raw: RawResponse;
                     dispatched = true;
+                    lastResponseStatus = undefined;
+                    lastServerRequestId = undefined;
                     try {
                         raw = await executeWithRetry(
                             async () => {
@@ -237,6 +241,9 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                         });
                         throw withUnknownOutcomeSafety(normalizedAttempt, requestWithId.method, requestWithId.headers);
                     }
+
+                    lastResponseStatus = raw.status;
+                    lastServerRequestId = extractServerRequestId(raw.headers);
 
                     return {
                         data: raw.data,
@@ -278,15 +285,19 @@ export function createApiClient(config: HttpClientConfig = {}): ApiClient {
                 deadlineTimedOut,
                 deadlineMs: options.deadlineMs ?? config.deadlineMs,
                 dispatched,
+                responseStatus: lastResponseStatus,
+                serverRequestId: lastServerRequestId,
                 errorMapper: config.errorMapper,
             });
-            // Intentional cancellation (component unmount, route change, or explicit abort)
-            // is normal control flow and must not trigger global error alerts/logging.
-            // Checked against `wasAborted` (prior to `errorMapper`) so a mapper cannot
-            // inadvertently promote a normal abort into global telemetry.
+            // Harmless cancellations (pre-dispatch aborts or idempotent GET/PUT/DELETE
+            // cancellations on unmount/route change) are normal control flow and are
+            // suppressed from global `onError`. By contrast, an in-flight abort on a
+            // non-idempotent write (`POST`/`PATCH`, outcome `unknown` or `succeeded`)
+            // IS forwarded to `onError` for banking telemetry and support traceability.
             // Invoked without awaiting async observers so a slow/offline remote logger
             // never blocks error propagation or leaves global loading stuck active.
-            if (!wasAborted && config.onError) {
+            const silentAbort = wasAborted && (finalError.outcome === 'not_sent' || isIdempotentMethod(lastMethod));
+            if (!silentAbort && config.onError) {
                 const errorContext = {
                     method: lastMethod,
                     url: sanitizeUrlForTelemetry(lastUrl),

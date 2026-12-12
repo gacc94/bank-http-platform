@@ -1305,4 +1305,112 @@ describe('createApiClient', () => {
             observedMapperError: mapperCrash,
         });
     });
+
+    it('classifies an interceptor error thrown after a 201 response with outcome succeeded and serverRequestId', async () => {
+        const interceptorCrash = new Error('post-response logger crash');
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            interceptors: [
+                async (req, next) => {
+                    await next(req);
+                    throw interceptorCrash;
+                },
+            ],
+            transport: {
+                send: async () => ({
+                    status: 201,
+                    ok: true,
+                    headers: new Headers({ 'x-request-id': 'srv-int-201' }),
+                    data: { id: 'tx-1' },
+                }),
+            },
+        });
+
+        const error = await client.post('/transfers', { amount: 300 }).catch((err: unknown) => err);
+
+        expect({
+            error,
+            cause: error instanceof HttpError ? error.cause : undefined,
+        }).toEqual({
+            error: expect.objectContaining({
+                code: 'UNKNOWN_ERROR',
+                outcome: 'succeeded',
+                serverRequestId: 'srv-int-201',
+                message: 'Unexpected HTTP error',
+                retryable: false,
+            }),
+            cause: interceptorCrash,
+        });
+    });
+
+    it('reports in-flight non-idempotent POST aborts to onError while suppressing pre-dispatch POST aborts', async () => {
+        const onError = vi.fn<(error: HttpError, context?: HttpErrorContext) => void>();
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            onError,
+            transport: {
+                send: async (req) => {
+                    if (req.url.endsWith('/pre-abort')) {
+                        throw new HttpError({
+                            code: 'ABORTED_ERROR',
+                            outcome: 'not_sent',
+                            message: 'Aborted before dispatch',
+                            retryable: false,
+                        });
+                    }
+                    throw new HttpError({
+                        code: 'ABORTED_ERROR',
+                        outcome: 'unknown',
+                        message: 'Aborted in flight',
+                        retryable: false,
+                    });
+                },
+            },
+        });
+
+        await client.post('/pre-abort', { amount: 10 }).catch(() => {});
+        await client.post('/in-flight-abort', { amount: 10 }).catch(() => {});
+
+        expect({
+            onErrorCalls: onError.mock.calls.length,
+            observedOutcome: onError.mock.calls[0]?.[0]?.outcome,
+            observedUrl: onError.mock.calls[0]?.[1]?.url,
+        }).toEqual({
+            onErrorCalls: 1,
+            observedOutcome: 'unknown',
+            observedUrl: 'http://bank.local/api/in-flight-abort',
+        });
+    });
+
+    it('allows errorMapper to refine 409 DUPLICATE_REQUEST from outcome rejected to succeeded while enforcing retryable false', async () => {
+        const client = createApiClient({
+            baseUrl: 'http://bank.local/api',
+            transport: {
+                send: async () => ({
+                    status: 409,
+                    ok: false,
+                    headers: new Headers(),
+                    data: { code: 'DUPLICATE_REQUEST', message: 'Already processed' },
+                }),
+            },
+            errorMapper: (err) => {
+                const body = err.details as { code?: string } | undefined;
+                return err.status === 409 && body?.code === 'DUPLICATE_REQUEST'
+                    ? err.with({ reason: body.code, outcome: 'succeeded', retryable: true })
+                    : err;
+            },
+        });
+
+        const error = await client
+            .post('/transfers', { amount: 100 }, { headers: { 'Idempotency-Key': 'tx-dup-1' } })
+            .catch((err: unknown) => err);
+
+        expect(error).toMatchObject({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 409,
+            reason: 'DUPLICATE_REQUEST',
+            outcome: 'succeeded',
+            retryable: false,
+        });
+    });
 });

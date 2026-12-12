@@ -69,6 +69,7 @@ export class FetchTransport implements HttpTransport {
               }, request.timeoutMs)
             : undefined;
 
+        let response: Response | undefined;
         try {
             const hasBody = request.body !== undefined && request.body !== null && request.method !== 'GET';
             const headers: Record<string, string> = { ...request.headers };
@@ -135,7 +136,7 @@ export class FetchTransport implements HttpTransport {
             };
 
             const fetchFn = this.fetchImpl;
-            const response = await fetchFn(request.url, init);
+            response = await fetchFn(request.url, init);
 
             // Non-OK responses (e.g. a gateway 502/503 returning HTML with a misleading
             // `application/json` header) are parsed leniently so HTTP status classification
@@ -151,6 +152,28 @@ export class FetchTransport implements HttpTransport {
         } catch (error) {
             if (isHttpError(error)) {
                 throw error;
+            }
+
+            // If headers already arrived with a 2xx status, the server executed the
+            // operation; a mid-body timeout, abort, or socket drop must report
+            // `outcome: 'succeeded'` and `retryable: false` so consumers never retry
+            // an already-committed banking write.
+            if (response?.ok) {
+                const bodyErrorCode = timedOut
+                    ? 'TIMEOUT_ERROR'
+                    : controller.signal.aborted
+                      ? 'ABORTED_ERROR'
+                      : 'NETWORK_ERROR';
+                throw new HttpError({
+                    code: bodyErrorCode,
+                    status: response.status,
+                    outcome: 'succeeded',
+                    message: 'Response body could not be read',
+                    correlationId: request.correlationId,
+                    serverRequestId: extractServerRequestId(response.headers),
+                    retryable: false,
+                    cause: error,
+                });
             }
 
             if (timedOut) {

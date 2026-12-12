@@ -697,16 +697,47 @@ describe('createParseError', () => {
         });
     });
 
-    it('returns existing HttpError instances untouched', () => {
+    it('returns existing HttpError instances untouched when they already carry outcome and correlationId', () => {
         const existing = new HttpError({
             code: 'HTTP_CLIENT_ERROR',
             status: 422,
+            outcome: 'rejected',
+            correlationId: 'corr-existing',
             message: 'Domain validation failed',
         });
 
         const result = createParseError(existing, { status: 200, correlationId: 'corr-ignored' });
 
         expect(result).toBe(existing);
+    });
+
+    it('backfills outcome succeeded, correlationId, and serverRequestId when parse throws an HttpError lacking them', () => {
+        const thrown = new HttpError({
+            code: 'PARSE_ERROR',
+            message: 'Custom schema violation',
+        });
+
+        const result = createParseError(thrown, {
+            status: 201,
+            correlationId: 'corr-parse-backfill',
+            serverRequestId: 'srv-parse-backfill',
+        });
+
+        expect({
+            code: result.code,
+            status: result.status,
+            message: result.message,
+            outcome: result.outcome,
+            correlationId: result.correlationId,
+            serverRequestId: result.serverRequestId,
+        }).toEqual({
+            code: 'PARSE_ERROR',
+            status: 201,
+            message: 'Custom schema violation',
+            outcome: 'succeeded',
+            correlationId: 'corr-parse-backfill',
+            serverRequestId: 'srv-parse-backfill',
+        });
     });
 });
 
@@ -854,6 +885,107 @@ describe('finalizeError', () => {
             reason: 'ACCOUNT_BLOCKED',
             message: 'Cuenta bloqueada (ACCOUNT_BLOCKED)',
             mapperError: innerCrash,
+        });
+    });
+
+    it('defaults outcome to succeeded when a post-2xx error is finalized without an explicit outcome', () => {
+        const raw = new Error('post-response interceptor bug');
+
+        const result = finalizeError(raw, {
+            method: 'POST',
+            headers: {},
+            correlationId: 'corr-post-201',
+            dispatched: true,
+            responseStatus: 201,
+            serverRequestId: 'srv-post-201',
+        });
+
+        expect({
+            code: result.error.code,
+            outcome: result.error.outcome,
+            serverRequestId: result.error.serverRequestId,
+            retryable: result.error.retryable,
+        }).toEqual({
+            code: 'UNKNOWN_ERROR',
+            outcome: 'succeeded',
+            serverRequestId: 'srv-post-201',
+            retryable: false,
+        });
+    });
+
+    it('allows monotonic outcome refinement (rejected -> succeeded) while blocking unsafe downgrades (succeeded -> rejected)', () => {
+        const conflict409 = new HttpError({
+            code: 'HTTP_CLIENT_ERROR',
+            status: 409,
+            outcome: 'rejected',
+            message: 'Duplicate',
+        });
+        const parse201 = new HttpError({
+            code: 'PARSE_ERROR',
+            status: 201,
+            outcome: 'succeeded',
+            message: 'Invalid response format',
+        });
+
+        const refined = finalizeError(conflict409, {
+            method: 'POST',
+            headers: {},
+            dispatched: true,
+            errorMapper: (err) => err.with({ outcome: 'succeeded', reason: 'DUPLICATE_REQUEST' }),
+        });
+        const downgraded = finalizeError(parse201, {
+            method: 'POST',
+            headers: {},
+            dispatched: true,
+            errorMapper: (err) => err.with({ outcome: 'rejected', retryable: true }),
+        });
+
+        expect({
+            refinedOutcome: refined.error.outcome,
+            refinedReason: refined.error.reason,
+            downgradedOutcome: downgraded.error.outcome,
+            downgradedRetryable: downgraded.error.retryable,
+        }).toEqual({
+            refinedOutcome: 'succeeded',
+            refinedReason: 'DUPLICATE_REQUEST',
+            downgradedOutcome: 'succeeded',
+            downgradedRetryable: false,
+        });
+    });
+
+    it('preserves status, outcome succeeded, and serverRequestId when deadline promotion wraps a mid-body 201 ABORTED_ERROR', () => {
+        const midBodyAbort = new HttpError({
+            code: 'ABORTED_ERROR',
+            status: 201,
+            outcome: 'succeeded',
+            serverRequestId: 'srv-body-201',
+            message: 'Response body could not be read',
+            retryable: false,
+        });
+
+        const result = finalizeError(midBodyAbort, {
+            method: 'POST',
+            headers: {},
+            correlationId: 'corr-deadline-201',
+            deadlineTimedOut: true,
+            deadlineMs: 50,
+            dispatched: true,
+        });
+
+        expect({
+            code: result.error.code,
+            status: result.error.status,
+            outcome: result.error.outcome,
+            serverRequestId: result.error.serverRequestId,
+            retryable: result.error.retryable,
+            wasAborted: result.wasAborted,
+        }).toEqual({
+            code: 'TIMEOUT_ERROR',
+            status: 201,
+            outcome: 'succeeded',
+            serverRequestId: 'srv-body-201',
+            retryable: false,
+            wasAborted: false,
         });
     });
 });

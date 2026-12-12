@@ -91,15 +91,16 @@ try {
 }
 ```
 
-| `error.code`        | Causa                                                 | Reintentable                                                     |
-| ------------------- | ----------------------------------------------------- | ---------------------------------------------------------------- |
-| `NETWORK_ERROR`     | Error de red o transporte                             | Sí en métodos idempotentes o con `Idempotency-Key`               |
-| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total   | Sí (intento idempotente / `Idempotency-Key`) / No (`deadlineMs`) |
-| `ABORTED_ERROR`     | Cancelación vía `AbortSignal` (no dispara `onError`)  | No                                                               |
-| `HTTP_CLIENT_ERROR` | Respuestas `4xx`                                      | Solo `408` y `429` (idempotentes o con `Idempotency-Key`)        |
-| `HTTP_SERVER_ERROR` | Respuestas `5xx` (mensajes internos enmascarados)     | `502`, `503` y `504` (idempotentes o con `Idempotency-Key`)      |
-| `PARSE_ERROR`       | JSON inválido en `2xx` o excepción lanzada en `parse` | No                                                               |
-| `UNKNOWN_ERROR`     | Error no clasificado                                  | No                                                               |
+| `error.code`        | Causa                                                                            | `error.outcome`                            | Reintentable                                                             |
+| ------------------- | -------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------ |
+| `REQUEST_ERROR`     | Error de construcción cliente (URL/origen, traversal, headers, JSON, Web Crypto) | `'not_sent'`                               | No                                                                       |
+| `NETWORK_ERROR`     | Error de red o transporte (o corte al leer body de `2xx`)                        | `'unknown'` / `'succeeded'`                | Sí en métodos idempotentes o con `Idempotency-Key` (No si `2xx`)         |
+| `TIMEOUT_ERROR`     | Venció `timeoutMs` por intento o `deadlineMs` total                              | `'unknown'` / `'succeeded'`                | Sí (intento idempotente / `Idempotency-Key`) / No (`deadlineMs` o `2xx`) |
+| `ABORTED_ERROR`     | Cancelación vía `AbortSignal` (`onError` solo en `POST`/`PATCH` en vuelo)        | `'not_sent'` / `'unknown'` / `'succeeded'` | No                                                                       |
+| `HTTP_CLIENT_ERROR` | Respuestas `4xx`                                                                 | `'rejected'` (`408`: `'unknown'`)          | Solo `408` y `429` (idempotentes o con `Idempotency-Key`)                |
+| `HTTP_SERVER_ERROR` | Respuestas `5xx` (mensajes internos enmascarados)                                | `'unknown'` (`501`/`503`: `'rejected'`)    | `502`, `503` y `504` (idempotentes o con `Idempotency-Key`)              |
+| `PARSE_ERROR`       | JSON inválido en `2xx` o excepción lanzada en `parse`                            | `'succeeded'`                              | No                                                                       |
+| `UNKNOWN_ERROR`     | Error no clasificado (mensaje genérico; original en `cause`)                     | `'not_sent'` / `'unknown'` / `'succeeded'` | No                                                                       |
 
 ### 4. Estado de carga (`api.loading`)
 

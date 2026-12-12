@@ -175,7 +175,12 @@ export interface HttpClientConfig {
      * banking error messages or structures before they reach consumers.
      */
     errorMapper?: HttpErrorMapper;
-    /** Global side-effect observer for centralized logging, telemetry, or 401 redirects. */
+    /**
+     * Global side-effect observer for centralized logging, telemetry, or 401 redirects.
+     * Harmless cancellations (pre-dispatch aborts or idempotent `GET`/`PUT`/`DELETE`
+     * aborts) are suppressed; in-flight aborts of non-idempotent writes (`POST`/`PATCH`)
+     * ARE reported so banking telemetry can trace abandoned mutations.
+     */
     onError?: HttpErrorHandler;
     /**
      * Optional observability callback invoked when a reactive store listener

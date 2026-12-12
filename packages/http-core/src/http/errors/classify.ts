@@ -49,6 +49,11 @@ export interface CreateRequestErrorMetadata {
  * Creates a non-retryable `REQUEST_ERROR` with `outcome: 'not_sent'` for
  * client-side request construction failures (URL validation, disallowed origins,
  * path traversal, malformed headers, unserializable bodies, missing Web Crypto).
+ *
+ * Security note: `cause.message` is forwarded only when `metadata.message` is
+ * omitted, assuming `cause` comes from internal validators (`buildRequestUrl`,
+ * header/body checks) whose messages never include credentials or PII. When
+ * wrapping untrusted external errors, always supply an explicit safe `metadata.message`.
  */
 export function createRequestError(cause: unknown, metadata: CreateRequestErrorMetadata = {}): HttpError {
     if (isHttpError(cause)) {
@@ -130,10 +135,24 @@ export interface CreateParseErrorMetadata {
  *
  * Security hardening: never leaks raw schema-validator text (such as Zod JSON
  * issue dumps) into user-facing `error.message`; the raw exception stays on
- * `error.cause`. Passes existing `HttpError` instances through untouched.
+ * `error.cause`. Preserves existing `HttpError` instances while backfilling
+ * missing `outcome`, `correlationId`, or `serverRequestId` metadata when absent.
  */
 export function createParseError(cause: unknown, metadata: CreateParseErrorMetadata = {}): HttpError {
     if (isHttpError(cause)) {
+        const expectedOutcome = metadata.outcome ?? 'succeeded';
+        const needsStatus = cause.status === undefined && metadata.status !== undefined;
+        const needsOutcome = cause.outcome === undefined;
+        const needsCorrelation = !cause.correlationId && Boolean(metadata.correlationId);
+        const needsServerId = !cause.serverRequestId && Boolean(metadata.serverRequestId);
+        if (needsStatus || needsOutcome || needsCorrelation || needsServerId) {
+            return cause.with({
+                ...(needsStatus ? { status: metadata.status } : {}),
+                ...(needsOutcome ? { outcome: expectedOutcome } : {}),
+                ...(needsCorrelation ? { correlationId: metadata.correlationId } : {}),
+                ...(needsServerId ? { serverRequestId: metadata.serverRequestId } : {}),
+            });
+        }
         return cause;
     }
 

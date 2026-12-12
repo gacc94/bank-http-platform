@@ -180,6 +180,56 @@ describe('FetchTransport', () => {
         });
     });
 
+    it('throws non-retryable NETWORK_ERROR with outcome succeeded when reading the body of a 201 response drops', async () => {
+        const fakeResponse = {
+            status: 201,
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json', 'x-request-id': 'srv-drop-201' }),
+            text: vi.fn<() => Promise<string>>().mockRejectedValue(new TypeError('stream interrupted')),
+        } as unknown as Response;
+        const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(fakeResponse);
+        const transport = new FetchTransport(fetchMock);
+
+        const promise = transport.send(createRequest({ method: 'POST', body: { amount: 250 } }));
+
+        await expect(promise).rejects.toMatchObject({
+            code: 'NETWORK_ERROR',
+            status: 201,
+            outcome: 'succeeded',
+            serverRequestId: 'srv-drop-201',
+            message: 'Response body could not be read',
+            retryable: false,
+        });
+    });
+
+    it('throws non-retryable TIMEOUT_ERROR with outcome succeeded when timeoutMs elapses while reading a 201 body', async () => {
+        const fetchMock = vi.fn<typeof fetch>(async (_url, init) => {
+            return {
+                status: 201,
+                ok: true,
+                headers: new Headers({ 'content-type': 'application/json', 'x-request-id': 'srv-slow-body' }),
+                text: () =>
+                    new Promise<string>((_resolve, reject) => {
+                        init?.signal?.addEventListener('abort', () => {
+                            reject(new DOMException('Body timed out', 'AbortError'));
+                        });
+                    }),
+            } as unknown as Response;
+        });
+        const transport = new FetchTransport(fetchMock);
+
+        const promise = transport.send(createRequest({ method: 'POST', body: { amount: 250 }, timeoutMs: 15 }));
+
+        await expect(promise).rejects.toMatchObject({
+            code: 'TIMEOUT_ERROR',
+            status: 201,
+            outcome: 'succeeded',
+            serverRequestId: 'srv-slow-body',
+            message: 'Response body could not be read',
+            retryable: false,
+        });
+    });
+
     it('preserves raw text instead of throwing PARSE_ERROR when a non-OK response has invalid JSON body', async () => {
         const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
             new Response('<html>502 Bad Gateway</html>', {
