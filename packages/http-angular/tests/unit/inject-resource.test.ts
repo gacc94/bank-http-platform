@@ -6,15 +6,19 @@ import {
     signal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import {
     HttpError,
+    injectMutation,
     injectResource,
     provideHttpPlatform,
+    type HttpMutationRef,
+    type HttpResourceRef,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
+    type StandardSchemaV1,
 } from '../../src/index';
 
 const flushAsync = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -494,5 +498,75 @@ describe('injectResource', () => {
             removedWhileInFlight: 0,
             removedAfterResolve: 1,
         });
+    });
+
+    it('validates and transforms responses via Standard Schema in injectResource and surfaces PARSE_ERROR on failure', async () => {
+        const transport: HttpTransport = {
+            send: async (req) => ({
+                status: 200,
+                ok: true,
+                headers: new Headers(),
+                data: req.url.endsWith('/ok') ? { id: ' acc-7 ', openedAt: '2026-07-01T00:00:00.000Z' } : { id: 999 },
+            }),
+        };
+        const accountSchema: StandardSchemaV1<{ id: string; openedAt: string }, { id: string; openedAt: Date }> = {
+            '~standard': {
+                version: 1,
+                vendor: 'valibot',
+                validate: (value) => {
+                    const raw = value as { id?: unknown; openedAt?: unknown };
+                    if (typeof raw?.id !== 'string' || typeof raw?.openedAt !== 'string') {
+                        return { issues: [{ message: 'Invalid account' }] };
+                    }
+                    return { value: { id: raw.id.trim(), openedAt: new Date(raw.openedAt) } };
+                },
+            },
+        };
+        TestBed.configureTestingModule({
+            providers: [provideHttpPlatform({ baseUrl: 'http://bank.local/api', transport })],
+        });
+        const okResource = TestBed.runInInjectionContext(() =>
+            injectResource('/accounts/ok', { parse: accountSchema }),
+        );
+        const badResource = TestBed.runInInjectionContext(() =>
+            injectResource('/accounts/bad', { parse: accountSchema }),
+        );
+
+        TestBed.tick();
+        await flushAsync();
+
+        expect({
+            okId: okResource.data()?.id,
+            okIsDate: okResource.data()?.openedAt instanceof Date,
+            badCode: badResource.error()?.code,
+            badOutcome: badResource.error()?.outcome,
+        }).toEqual({
+            okId: 'acc-7',
+            okIsDate: true,
+            badCode: 'PARSE_ERROR',
+            badOutcome: 'succeeded',
+        });
+    });
+
+    it('infers Standard Schema output types ahead of callable ArkType return types in Angular primitives', () => {
+        interface ArkErrors {
+            readonly summary: string;
+        }
+        type ArkAccountSchema = ((data: unknown) => { id: string } | ArkErrors) &
+            StandardSchemaV1<{ id: string }, { id: string }>;
+        const arkSchema = {} as ArkAccountSchema;
+
+        const checkTypes = () => ({
+            resource: injectResource('/accounts/1', { parse: arkSchema }),
+            mutation: injectMutation(() => ({
+                request: (alias: string) => ({ url: '/accounts', method: 'POST', body: { alias } }),
+                parse: arkSchema,
+            })),
+        });
+
+        expectTypeOf<ReturnType<typeof checkTypes>>().toEqualTypeOf<{
+            resource: HttpResourceRef<{ id: string }>;
+            mutation: HttpMutationRef<string, { id: string }>;
+        }>();
     });
 });

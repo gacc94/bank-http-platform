@@ -6,6 +6,8 @@ import {
     type MutationStatus,
     type PlatformClient,
     type PlatformMutationConfig,
+    type PlatformRequestMutationConfig,
+    type StandardSchemaV1,
     type UnwrapHttpResponse,
 } from '@bank-http/core';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -100,6 +102,14 @@ class MutationController<TVars, TResult> {
  * request or skipping `invalidates`, so an accepted banking write always keeps
  * the shared cache consistent even if the user navigates away.
  */
+export function useMutation<TVars = void, TData = unknown>(
+    config: Omit<PlatformRequestMutationConfig<TVars, TData>, 'parse'> & {
+        readonly parse: StandardSchemaV1<unknown, TData>;
+    },
+): HttpMutationResult<TVars, UnwrapHttpResponse<TData>>;
+export function useMutation<TVars = void, TResult = unknown>(
+    config: PlatformMutationConfig<TVars, TResult>,
+): HttpMutationResult<TVars, UnwrapHttpResponse<TResult>>;
 export function useMutation<TVars = void, TResult = unknown>(
     config: PlatformMutationConfig<TVars, TResult>,
 ): HttpMutationResult<TVars, UnwrapHttpResponse<TResult>> {

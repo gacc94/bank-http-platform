@@ -21,6 +21,7 @@ import {
     type ResourceRequest,
     type ResourceState,
     type ResourceStatus,
+    type StandardSchemaV1,
     type UnwrapHttpResponse,
 } from '@bank-http/core';
 
@@ -66,6 +67,17 @@ export type ResourceRequestInput = string | ResourceRequest | null | undefined;
 type ResolvedResourceInput<TKey extends ResourceKey> =
     | { readonly active: false; readonly hash: null }
     | { readonly active: true; readonly hash: string; readonly input: TKey | ResourceRequest };
+
+/**
+ * Standard Schema v1 declarative overload prioritizing schema output inference
+ * over callable schema signatures (such as ArkType).
+ */
+export function injectResource<TData = unknown>(
+    requestOrFn: ResourceRequestInput | (() => ResourceRequestInput),
+    options: Omit<InjectResourceOptions<TData>, 'parse'> & {
+        readonly parse: StandardSchemaV1<unknown, TData>;
+    },
+): HttpResourceRef<TData>;
 
 /**
  * Primary declarative overload aligned with Angular's `httpResource`:

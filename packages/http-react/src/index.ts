@@ -57,8 +57,10 @@ export {
     type ResourceRequest,
     type ResourceState as HttpResourceState,
     type ResourceStatus as HttpResourceStatus,
+    type ResponseParser,
     type RetryConfig,
     type SafeResult,
     type SerializedHttpError,
+    type StandardSchemaV1,
     type UnwrapHttpResponse,
 } from '@bank-http/core';

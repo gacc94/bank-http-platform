@@ -165,6 +165,8 @@ export function App() {
 
 ### Lectura reactiva (`useResource`)
 
+> `parse` acepta funciones síncronas `(raw: unknown) => T` o cualquier esquema **Standard Schema v1** directamente (**Zod** `3.24+`/`v4`, **Valibot** `v1+`, **ArkType** `v2+`, o **Effect** mediante `Schema.standardSchemaV1(schema)`), con inferencia automática de `data`.
+
 ```tsx
 import { encodePath, useResource, type HttpErrorCode } from '@bank-http/react';
 import { useState } from 'react';

@@ -20,7 +20,9 @@ import type {
     ProblemDetailsMapperOptions,
     ResourceFetcherFn,
     ResourceRequest,
+    ResponseParser,
     SafeResult,
+    StandardSchemaV1,
     UnwrapHttpResponse,
 } from '../../src/index';
 
@@ -42,6 +44,8 @@ interface ReactPublicTypeContract {
     requestMutationBuilder: PlatformRequestMutationConfig<number, string>['request'];
     fnMutationBuilder: PlatformFnMutationConfig<number, HttpPlatformResponse<string>>['mutationFn'];
     problemDetailsOptions: ProblemDetailsMapperOptions;
+    responseParser: ResponseParser<number>;
+    standardSchema: StandardSchemaV1<string, number>;
     safeResult: SafeResult<number, 'INSUFFICIENT_FUNDS'>;
 }
 
@@ -63,6 +67,8 @@ interface ExpectedReactPublicTypeContract {
     requestMutationBuilder: (...args: never[]) => unknown;
     fnMutationBuilder: (...args: never[]) => unknown;
     problemDetailsOptions: ProblemDetailsMapperOptions;
+    responseParser: ResponseParser<number>;
+    standardSchema: StandardSchemaV1<string, number>;
     safeResult: SafeResult<number, 'INSUFFICIENT_FUNDS'>;
 }
 

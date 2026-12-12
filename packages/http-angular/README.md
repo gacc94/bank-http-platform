@@ -184,6 +184,8 @@ export const appConfig: ApplicationConfig = {
 
 ### Lectura reactiva (`injectResource`)
 
+> `parse` acepta funciones síncronas `(raw: unknown) => T` o cualquier esquema **Standard Schema v1** directamente (**Zod** `3.24+`/`v4`, **Valibot** `v1+`, **ArkType** `v2+`, o **Effect** mediante `Schema.standardSchemaV1(schema)`), con inferencia automática de `data()`.
+
 ```ts
 import { Component, input, signal } from '@angular/core';
 import { encodePath, injectResource, type HttpErrorCode } from '@bank-http/angular';

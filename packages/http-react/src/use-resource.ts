@@ -1,5 +1,6 @@
 import {
     IDLE_RESOURCE_STATE,
+    executeResponseParser,
     isInactiveResourceInput,
     type HttpError,
     type PlatformResourceFetcher,
@@ -9,6 +10,8 @@ import {
     type ResourceRequest,
     type ResourceState,
     type ResourceStatus,
+    type ResponseParser,
+    type StandardSchemaV1,
     type UnwrapHttpResponse,
 } from '@bank-http/core';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -47,24 +50,37 @@ const noopSubscribe = (): (() => void) => () => {};
 const getIdleSnapshot = <TData>(): ResourceState<TData> => IDLE_RESOURCE_STATE;
 
 /**
- * Holds a stable parser function identity per hook instance so inline arrow
- * functions like `parse: (raw) => ...` never create new `PlatformClient` view
- * entries or re-trigger `useSyncExternalStore` subscriptions across re-renders,
- * while still isolating distinct hook instances sharing the same cached URL.
+ * Holds a stable parser wrapper identity per hook instance so inline arrow
+ * functions or inline Standard Schemas (e.g. `parse: z.object({...})`) never
+ * create new `PlatformClient` view entries or re-trigger `useSyncExternalStore`
+ * subscriptions across re-renders, while still isolating distinct hook
+ * instances sharing the same cached URL.
  */
 class ParseHolder<TData> {
-    private latest: ((value: unknown) => TData) | undefined;
+    private latest: ResponseParser<TData> | undefined;
 
-    constructor(initial: ((value: unknown) => TData) | undefined) {
+    constructor(initial: ResponseParser<TData> | undefined) {
         this.latest = initial;
     }
 
-    readonly parse = (value: unknown): TData => (this.latest ? this.latest(value) : (value as TData));
+    readonly parse = (value: unknown): TData =>
+        this.latest ? executeResponseParser(this.latest, value) : (value as TData);
 
-    sync(next: ((value: unknown) => TData) | undefined): void {
+    sync(next: ResponseParser<TData> | undefined): void {
         this.latest = next;
     }
 }
+
+/**
+ * Standard Schema v1 declarative overload prioritizing schema output inference
+ * over callable schema signatures (such as ArkType).
+ */
+export function useResource<TData = unknown>(
+    request: ResourceRequestInput,
+    options: Omit<UseResourceOptions<TData>, 'parse'> & {
+        readonly parse: StandardSchemaV1<unknown, TData>;
+    },
+): HttpResourceResult<TData>;
 
 /**
  * Primary declarative overload: accepts a URL string or `ResourceRequest`

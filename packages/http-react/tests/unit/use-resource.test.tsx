@@ -1,14 +1,18 @@
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { StrictMode, type ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import {
     HttpError,
     HttpPlatformProvider,
+    useMutation,
     useResource,
+    type HttpMutationResult,
+    type HttpResourceResult,
     type HttpTransport,
     type NormalizedRequest,
     type RawResponse,
+    type StandardSchemaV1,
 } from '../../src/index';
 
 const waitUntil = (predicate: () => boolean): Promise<void> =>
@@ -17,6 +21,23 @@ const waitUntil = (predicate: () => boolean): Promise<void> =>
             throw new Error('Condition not yet met');
         }
     });
+
+const createInlineAccountSchema = (): StandardSchemaV1<
+    { id: string; openedAt: string },
+    { id: string; openedAt: Date }
+> => ({
+    '~standard': {
+        version: 1,
+        vendor: 'zod',
+        validate: (value) => {
+            const raw = value as { id?: unknown; openedAt?: unknown };
+            if (typeof raw?.id !== 'string' || typeof raw?.openedAt !== 'string') {
+                return { issues: [{ message: 'Invalid payload' }] };
+            }
+            return { value: { id: raw.id.trim(), openedAt: new Date(raw.openedAt) } };
+        },
+    },
+});
 
 function SharedAccountsObserver({ onData }: { onData?: (data: string[] | undefined) => void }) {
     const res = useResource<string[]>('/accounts');
@@ -412,5 +433,64 @@ describe('useResource', () => {
             error: undefined,
             data: { ok: true },
         });
+    });
+
+    it('stabilizes inline Standard Schemas created per render via ParseHolder without re-fetching', async () => {
+        const send = vi.fn<(req: NormalizedRequest) => Promise<RawResponse>>().mockResolvedValue({
+            status: 200,
+            ok: true,
+            headers: new Headers(),
+            data: { id: '  acc-1  ', openedAt: '2026-05-01T00:00:00.000Z' },
+        });
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <HttpPlatformProvider config={{ baseUrl: 'http://bank.local/api', transport: { send } }}>
+                {children}
+            </HttpPlatformProvider>
+        );
+        const { result, rerender } = renderHook(
+            ({ tick }: { tick: number }) => {
+                void tick;
+                return useResource('/accounts/1', { parse: createInlineAccountSchema() });
+            },
+            { initialProps: { tick: 1 }, wrapper },
+        );
+        await waitUntil(() => result.current.isSuccess);
+        const firstData = result.current.data;
+        rerender({ tick: 2 });
+        rerender({ tick: 3 });
+
+        expect({
+            fetchCount: send.mock.calls.length,
+            sameDataSnapshot: result.current.data === firstData,
+            id: result.current.data?.id,
+            isDate: result.current.data?.openedAt instanceof Date,
+        }).toEqual({
+            fetchCount: 1,
+            sameDataSnapshot: true,
+            id: 'acc-1',
+            isDate: true,
+        });
+    });
+
+    it('infers Standard Schema output types ahead of callable ArkType return types in React hooks', () => {
+        interface ArkErrors {
+            readonly summary: string;
+        }
+        type ArkAccountSchema = ((data: unknown) => { id: string } | ArkErrors) &
+            StandardSchemaV1<{ id: string }, { id: string }>;
+        const arkSchema = {} as ArkAccountSchema;
+
+        const checkTypes = () => ({
+            resource: useResource('/accounts/1', { parse: arkSchema }),
+            mutation: useMutation({
+                request: (alias: string) => ({ url: '/accounts', method: 'POST', body: { alias } }),
+                parse: arkSchema,
+            }),
+        });
+
+        expectTypeOf<ReturnType<typeof checkTypes>>().toEqualTypeOf<{
+            resource: HttpResourceResult<{ id: string }>;
+            mutation: HttpMutationResult<string, { id: string }>;
+        }>();
     });
 });

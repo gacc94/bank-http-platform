@@ -13,7 +13,11 @@ import type {
     MutationCallbackPhase,
     MutationState,
     MutationStatus,
+    PlatformFnMutationConfig,
     PlatformMutationConfig,
+    PlatformRequestMutationConfig,
+    ResponseParserFn,
+    StandardSchemaV1,
     UnwrapHttpResponse,
 } from '@bank-http/core';
 
@@ -56,11 +60,22 @@ export interface InjectMutationOptions {
  * `invalidates`, so an accepted banking write always keeps the shared cache
  * consistent even if the user navigates away.
  */
-export function injectMutation<TVars = void, TResult = unknown>(
-    configOrFactory: PlatformMutationConfig<TVars, TResult> | (() => PlatformMutationConfig<TVars, TResult>),
+type InjectMutationInput<TVars, TResult, TSchemaOutput> =
+    | PlatformFnMutationConfig<TVars, TResult>
+    | (Omit<
+          PlatformRequestMutationConfig<TVars, [TSchemaOutput] extends [never] ? TResult : TSchemaOutput>,
+          'parse'
+      > & {
+          readonly parse?: StandardSchemaV1<unknown, TSchemaOutput> | ResponseParserFn<TResult>;
+      });
+
+export function injectMutation<TVars = void, TResult = unknown, TSchemaOutput = never>(
+    configOrFactory:
+        | InjectMutationInput<TVars, TResult, TSchemaOutput>
+        | (() => InjectMutationInput<TVars, TResult, TSchemaOutput>),
     options?: InjectMutationOptions,
-): HttpMutationRef<TVars, UnwrapHttpResponse<TResult>> {
-    type TData = UnwrapHttpResponse<TResult>;
+): HttpMutationRef<TVars, [TSchemaOutput] extends [never] ? UnwrapHttpResponse<TResult> : TSchemaOutput> {
+    type TData = [TSchemaOutput] extends [never] ? UnwrapHttpResponse<TResult> : TSchemaOutput;
 
     let injector: Injector;
     if (options?.injector) {
@@ -78,14 +93,15 @@ export function injectMutation<TVars = void, TResult = unknown>(
         );
     }
 
-    const config =
-        typeof configOrFactory === 'function' ? runInInjectionContext(injector, configOrFactory) : configOrFactory;
+    const config = (
+        typeof configOrFactory === 'function' ? runInInjectionContext(injector, configOrFactory) : configOrFactory
+    ) as PlatformMutationConfig<TVars, TData>;
 
     let destroyed = false;
-    const mutation = client.mutation<TVars, TResult>({
+    const mutation = client.mutation<TVars, TData>({
         ...config,
         onSuccess: config.onSuccess
-            ? (data: TData, variables: TVars) => (destroyed ? undefined : config.onSuccess?.(data, variables))
+            ? (data, variables) => (destroyed ? undefined : config.onSuccess?.(data, variables))
             : undefined,
         onError: config.onError
             ? (error: HttpError, variables: TVars) => (destroyed ? undefined : config.onError?.(error, variables))
@@ -96,9 +112,9 @@ export function injectMutation<TVars = void, TResult = unknown>(
             : undefined,
     });
 
-    const stateSignal = signal<MutationState<TData>>(mutation.getSnapshot());
+    const stateSignal = signal<MutationState<TData>>(mutation.getSnapshot() as MutationState<TData>);
     const unsubscribe = mutation.subscribe(() => {
-        stateSignal.set(mutation.getSnapshot());
+        stateSignal.set(mutation.getSnapshot() as MutationState<TData>);
     });
 
     destroyRef.onDestroy(() => {
@@ -118,7 +134,7 @@ export function injectMutation<TVars = void, TResult = unknown>(
         isSuccess: computed(() => readonlyState().status === 'success'),
         isError: computed(() => readonlyState().status === 'error'),
         mutate: (variables: TVars) => mutation.mutate(variables),
-        mutateAsync: (variables: TVars) => mutation.mutateAsync(variables),
+        mutateAsync: (variables: TVars) => mutation.mutateAsync(variables) as Promise<TData>,
         reset: () => mutation.reset(),
     };
 }
