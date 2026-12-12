@@ -1,3 +1,27 @@
+## 0.1.5 (2026-12-12)
+
+### 🚀 Features
+
+- **http-angular:** ✨ accept arrays in withHttp* features and export error types ([9ad6223](https://github.com/gacc94/bank-http-platform/commit/9ad6223))
+- **packages:** ✨ harden HTTP error outcome taxonomy, mapper safety, and modularize errors ([e29e15b](https://github.com/gacc94/bank-http-platform/commit/e29e15b))
+- **packages:** ✨ accept errorMapper and onError arrays directly in HttpClientConfig ([dfe4452](https://github.com/gacc94/bank-http-platform/commit/dfe4452))
+- **packages:** ✨ add typed HttpError<TReason>, RFC 9457 problemDetailsMapper, and safe() helper ([698149b](https://github.com/gacc94/bank-http-platform/commit/698149b))
+
+### 🩹 Fixes
+
+- **http-core:** 🐛 require server status evidence to refine unknown outcome to succeeded ([1d08c0d](https://github.com/gacc94/bank-http-platform/commit/1d08c0d))
+- **http-core:** 🐛 keep isServerErrorStatus fail-closed for status >= 500 and add boundary tests ([003442e](https://github.com/gacc94/bank-http-platform/commit/003442e))
+- **http-core:** 🐛 classify unknown 5xx statuses as outcome unknown (fail-closed) ([61e01fa](https://github.com/gacc94/bank-http-platform/commit/61e01fa))
+- **http-core:** 🐛 treat non-HTTP status <= 0 as outcome unknown in inferStatusOutcome ([47721f4](https://github.com/gacc94/bank-http-platform/commit/47721f4))
+- **http-core:** 🐛 classify status 0 as NETWORK_ERROR and invalid statuses (< 100 / NaN) fail-closed ([d80d960](https://github.com/gacc94/bank-http-platform/commit/d80d960))
+- **http-core:** 🐛 require valid HTTP status (>= 100 integer) for hasServerEvidence in finalizeError ([5d8dc51](https://github.com/gacc94/bank-http-platform/commit/5d8dc51))
+- **http-core:** 🐛 require valid HTTP status in problemDetailsMapper before extracting reason ([ffd967d](https://github.com/gacc94/bank-http-platform/commit/ffd967d))
+- **packages:** 🐛 harden post-2xx error outcomes, monotonic refinement, and write-abort telemetry ([dd672ab](https://github.com/gacc94/bank-http-platform/commit/dd672ab))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.4 (2026-12-12)
 
 ### 🚀 Features

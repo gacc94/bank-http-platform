@@ -1,3 +1,19 @@
+## 0.1.5 (2026-12-12)
+
+### 🚀 Features
+
+- **http-angular:** ✨ accept arrays in withHttp* features and export error types ([9ad6223](https://github.com/gacc94/bank-http-platform/commit/9ad6223))
+- **packages:** ✨ add typed HttpError<TReason>, RFC 9457 problemDetailsMapper, and safe() helper ([698149b](https://github.com/gacc94/bank-http-platform/commit/698149b))
+- **packages:** ✨ harden HTTP error outcome taxonomy, mapper safety, and modularize errors ([e29e15b](https://github.com/gacc94/bank-http-platform/commit/e29e15b))
+
+### 🩹 Fixes
+
+- **packages:** 🐛 harden post-2xx error outcomes, monotonic refinement, and write-abort telemetry ([dd672ab](https://github.com/gacc94/bank-http-platform/commit/dd672ab))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.4 (2026-12-12)
 
 ### 🚀 Features
