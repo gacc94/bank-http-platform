@@ -419,6 +419,13 @@ describe('Standard Schema v1 response parsing', () => {
         const transformingSchema = createObjectSchema<string, Date>('zod', (value) => ({
             value: new Date(String(value)),
         }));
+        const v11OptionsSchema: StandardSchemaV1<string, number> = {
+            '~standard': {
+                version: 1,
+                vendor: 'valibot',
+                validate: (value, _options?: StandardSchemaV1.Options) => ({ value: Number(value) }),
+            },
+        };
         const plainMapper = (raw: unknown): Account => raw as Account;
 
         const checkTypes = () => ({
@@ -430,6 +437,7 @@ describe('Standard Schema v1 response parsing', () => {
                 parse: arkSchema,
             }),
             transformingGet: api.get('/server-time', { parse: transformingSchema }),
+            v11OptionsGet: api.get('/count', { parse: v11OptionsSchema }),
             plainFnGet: api.get('/accounts/2', { parse: plainMapper }),
         });
 
@@ -439,6 +447,7 @@ describe('Standard Schema v1 response parsing', () => {
             arkResource: Resource<Account>;
             arkMutation: Mutation<void, Account>;
             transformingGet: Promise<HttpResponse<Date>>;
+            v11OptionsGet: Promise<HttpResponse<number>>;
             plainFnGet: Promise<HttpResponse<Account>>;
         }>();
     });
