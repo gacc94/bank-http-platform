@@ -95,6 +95,8 @@ describe('centralized retryability & Retry-After helpers', () => {
             parse: isRetryableErrorCode('PARSE_ERROR', 200),
             request: isRetryableErrorCode('REQUEST_ERROR'),
             outcome504: inferStatusOutcome(504),
+            outcome524: inferStatusOutcome(524),
+            outcome501: inferStatusOutcome(501),
             outcome422: inferStatusOutcome(422),
             retryAfterSec: parseRetryAfterMs('5'),
         };
@@ -112,6 +114,8 @@ describe('centralized retryability & Retry-After helpers', () => {
             parse: false,
             request: false,
             outcome504: 'unknown',
+            outcome524: 'unknown',
+            outcome501: 'rejected',
             outcome422: 'rejected',
             retryAfterSec: 5_000,
         });

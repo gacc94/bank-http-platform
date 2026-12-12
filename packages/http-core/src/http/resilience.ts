@@ -1,6 +1,6 @@
 import { hasHeaderCaseInsensitive } from '../utils/headers';
 import { HttpError, isHttpError, type HttpErrorCode, type HttpErrorOutcome } from './errors/http-error';
-import { HTTP_STATUS } from './status';
+import { HTTP_STATUS, isServerErrorStatus } from './status';
 import type { HttpMethod, RetryConfig } from './types';
 
 const IDEMPOTENT_METHODS = new Set<HttpMethod>(['GET', 'PUT', 'DELETE']);
@@ -19,14 +19,15 @@ export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * HTTP status codes where remote server execution cannot be deterministically
- * proven negative (proxy/gateway timeout or post-commit 500 failure).
+ * Server 5xx statuses that deterministically reject requests before execution
+ * (`501 Not Implemented`, `503 Service Unavailable`). Every other 5xx status
+ * (including `500`, `502`, `504`, `507`, and proxy/CDN codes like `520`/`524`)
+ * fails closed as `outcome: 'unknown'` so banking writes are never falsely
+ * treated as unexecuted.
  */
-const UNKNOWN_OUTCOME_STATUSES: ReadonlySet<number> = new Set([
-    HTTP_STATUS.REQUEST_TIMEOUT,
-    HTTP_STATUS.INTERNAL_SERVER_ERROR,
-    HTTP_STATUS.BAD_GATEWAY,
-    HTTP_STATUS.GATEWAY_TIMEOUT,
+const REJECTED_SERVER_STATUSES: ReadonlySet<number> = new Set([
+    HTTP_STATUS.NOT_IMPLEMENTED,
+    HTTP_STATUS.SERVICE_UNAVAILABLE,
 ]);
 
 export function isIdempotentMethod(method: HttpMethod): boolean {
@@ -52,13 +53,21 @@ export function isRetryableErrorCode(code: HttpErrorCode, status?: number): bool
 }
 
 /**
- * Classifies server execution outcome for a non-OK HTTP response status.
- * `408`, `500`, `502`, and `504` report `'unknown'` because an upstream or gateway
- * failure may have occurred after the server committed a write; all other error
- * statuses report `'rejected'`.
+ * Classifies server execution outcome for a non-OK HTTP response status
+ * using a fail-closed banking policy:
+ *
+ * - `408 Request Timeout` and any `5xx` status other than `501` / `503`
+ *   (including `500`, `502`, `504`, `507`, `520`, `524`) report `'unknown'`.
+ * - Deterministic `4xx` statuses (except `408`), `501`, and `503` report `'rejected'`.
  */
 export function inferStatusOutcome(status: number): HttpErrorOutcome {
-    return UNKNOWN_OUTCOME_STATUSES.has(status) ? 'unknown' : 'rejected';
+    if (status === HTTP_STATUS.REQUEST_TIMEOUT) {
+        return 'unknown';
+    }
+    if (isServerErrorStatus(status)) {
+        return REJECTED_SERVER_STATUSES.has(status) ? 'rejected' : 'unknown';
+    }
+    return 'rejected';
 }
 
 /**

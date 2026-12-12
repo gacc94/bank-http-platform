@@ -447,15 +447,19 @@ describe('createHttpStatusError', () => {
         });
     });
 
-    it('classifies outcome as unknown for ambiguous statuses (408/500/502/504) and rejected for deterministic ones', () => {
+    it('classifies outcome fail-closed as unknown for 408 and non-501/503 5xx statuses (including 507/520/524)', () => {
         const outcomes = {
             s400: createHttpStatusError({ status: 400, ok: false, headers: new Headers(), data: null }, 'c').outcome,
             s422: createHttpStatusError({ status: 422, ok: false, headers: new Headers(), data: null }, 'c').outcome,
             s408: createHttpStatusError({ status: 408, ok: false, headers: new Headers(), data: null }, 'c').outcome,
             s500: createHttpStatusError({ status: 500, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s501: createHttpStatusError({ status: 501, ok: false, headers: new Headers(), data: null }, 'c').outcome,
             s502: createHttpStatusError({ status: 502, ok: false, headers: new Headers(), data: null }, 'c').outcome,
             s503: createHttpStatusError({ status: 503, ok: false, headers: new Headers(), data: null }, 'c').outcome,
             s504: createHttpStatusError({ status: 504, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s507: createHttpStatusError({ status: 507, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s520: createHttpStatusError({ status: 520, ok: false, headers: new Headers(), data: null }, 'c').outcome,
+            s524: createHttpStatusError({ status: 524, ok: false, headers: new Headers(), data: null }, 'c').outcome,
         };
 
         expect(outcomes).toEqual({
@@ -463,9 +467,13 @@ describe('createHttpStatusError', () => {
             s422: 'rejected',
             s408: 'unknown',
             s500: 'unknown',
+            s501: 'rejected',
             s502: 'unknown',
             s503: 'rejected',
             s504: 'unknown',
+            s507: 'unknown',
+            s520: 'unknown',
+            s524: 'unknown',
         });
     });
 });

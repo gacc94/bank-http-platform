@@ -23,11 +23,12 @@ export type HttpErrorCode =
  * - `'not_sent'`  — failed client-side before network dispatch (URL/header/body
  *                   validation, missing Web Crypto, pre-dispatch abort). Safe to fix/retry.
  * - `'unknown'`   — request may have reached/executed on the server (timeout,
- *                   network drop, in-flight abort, HTTP 408/500/502/504). For
- *                   non-idempotent writes without an `Idempotency-Key`, prompt
- *                   the user to verify before retrying.
+ *                   network drop, in-flight abort, HTTP 408, or any 5xx other
+ *                   than 501/503 such as 500/502/504/520/524). For non-idempotent
+ *                   writes without an `Idempotency-Key`, prompt the user to verify
+ *                   before retrying.
  * - `'rejected'`  — server deterministically rejected the request (4xx except 408,
- *                   501, 503). Operation was not executed.
+ *                   plus 501 and 503). Operation was not executed.
  * - `'succeeded'` — server returned 2xx, so the operation succeeded, but the
  *                   response body was unreadable or rejected by `options.parse`.
  */
