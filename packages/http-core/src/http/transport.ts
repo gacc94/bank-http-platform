@@ -3,6 +3,7 @@ import { isValidTimerMs } from '../utils/timers';
 import { extractServerRequestId } from './errors/classify';
 import { HttpError, isHttpError } from './errors/http-error';
 import { isRetryableErrorCode } from './resilience';
+import { HTTP_STATUS } from './status';
 import type { HttpTransport, NormalizedRequest, RawResponse } from './types';
 
 export function isReadableStreamBody(body: unknown): body is ReadableStream {
@@ -224,7 +225,7 @@ async function parseResponseBody(
     correlationId: string,
     options: { lenient: boolean },
 ): Promise<unknown> {
-    if (response.status === 204 || response.status === 205) {
+    if (response.status === HTTP_STATUS.NO_CONTENT || response.status === HTTP_STATUS.RESET_CONTENT) {
         return null;
     }
 

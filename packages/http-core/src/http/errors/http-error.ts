@@ -1,3 +1,4 @@
+import { HTTP_STATUS } from '../status';
 import type { HttpMethod } from '../types';
 
 /**
@@ -180,10 +181,16 @@ export function isHttpError<TReason extends string = string>(error: unknown): er
 
 /** Returns `true` when `error` is an `HttpError` with an authentication/authorization status (`401` or `403`). */
 export function isAuthError<TReason extends string = string>(error: unknown): error is HttpError<TReason> {
-    return isHttpError<TReason>(error) && (error.status === 401 || error.status === 403);
+    return (
+        isHttpError<TReason>(error) &&
+        (error.status === HTTP_STATUS.UNAUTHORIZED || error.status === HTTP_STATUS.FORBIDDEN)
+    );
 }
 
 /** Returns `true` when `error` is an `HttpError` with a client validation status (`400` or `422`). */
 export function isValidationError<TReason extends string = string>(error: unknown): error is HttpError<TReason> {
-    return isHttpError<TReason>(error) && (error.status === 400 || error.status === 422);
+    return (
+        isHttpError<TReason>(error) &&
+        (error.status === HTTP_STATUS.BAD_REQUEST || error.status === HTTP_STATUS.UNPROCESSABLE_ENTITY)
+    );
 }

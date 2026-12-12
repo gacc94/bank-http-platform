@@ -1,4 +1,5 @@
 import { withUnknownOutcomeSafety } from '../resilience';
+import { isSuccessStatus } from '../status';
 import type { HttpMethod } from '../types';
 import { normalizeUnknownError } from './classify';
 import { composeErrorMappers, runErrorMapperIsolated } from './compose';
@@ -78,7 +79,7 @@ export interface FinalizedErrorResult {
  */
 export function finalizeError(error: unknown, ctx: ErrorPipelineContext): FinalizedErrorResult {
     const defaultOutcome: HttpErrorOutcome =
-        ctx.responseStatus !== undefined && ctx.responseStatus >= 200 && ctx.responseStatus < 300
+        ctx.responseStatus !== undefined && isSuccessStatus(ctx.responseStatus)
             ? 'succeeded'
             : ctx.dispatched
               ? 'unknown'

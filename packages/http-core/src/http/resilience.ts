@@ -1,5 +1,6 @@
 import { hasHeaderCaseInsensitive } from '../utils/headers';
 import { HttpError, isHttpError, type HttpErrorCode, type HttpErrorOutcome } from './errors/http-error';
+import { HTTP_STATUS } from './status';
 import type { HttpMethod, RetryConfig } from './types';
 
 const IDEMPOTENT_METHODS = new Set<HttpMethod>(['GET', 'PUT', 'DELETE']);
@@ -9,13 +10,24 @@ const DEFAULT_MAX_DELAY_MS = 5_000;
 /**
  * Single source of truth for HTTP status codes eligible for automatic transient retry.
  */
-export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
+export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
+    HTTP_STATUS.REQUEST_TIMEOUT,
+    HTTP_STATUS.TOO_MANY_REQUESTS,
+    HTTP_STATUS.BAD_GATEWAY,
+    HTTP_STATUS.SERVICE_UNAVAILABLE,
+    HTTP_STATUS.GATEWAY_TIMEOUT,
+]);
 
 /**
  * HTTP status codes where remote server execution cannot be deterministically
  * proven negative (proxy/gateway timeout or post-commit 500 failure).
  */
-const UNKNOWN_OUTCOME_STATUSES: ReadonlySet<number> = new Set([408, 500, 502, 504]);
+const UNKNOWN_OUTCOME_STATUSES: ReadonlySet<number> = new Set([
+    HTTP_STATUS.REQUEST_TIMEOUT,
+    HTTP_STATUS.INTERNAL_SERVER_ERROR,
+    HTTP_STATUS.BAD_GATEWAY,
+    HTTP_STATUS.GATEWAY_TIMEOUT,
+]);
 
 export function isIdempotentMethod(method: HttpMethod): boolean {
     return IDEMPOTENT_METHODS.has(method);

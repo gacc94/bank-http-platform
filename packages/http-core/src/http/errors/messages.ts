@@ -1,3 +1,5 @@
+import { isServerErrorStatus } from '../status';
+
 const MAX_PLAIN_ERROR_MESSAGE_LENGTH = 200;
 const MARKUP_PREFIX_RE = /^\s*<[!a-z?/]/i;
 
@@ -39,7 +41,7 @@ export function extractErrorMessage(
     contentType?: string | null,
     options?: ExtractErrorMessageOptions,
 ): string {
-    if (status >= 500 && options?.exposeServerMessages !== true) {
+    if (isServerErrorStatus(status) && options?.exposeServerMessages !== true) {
         return `HTTP request failed with status ${status}`;
     }
 

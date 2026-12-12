@@ -1,4 +1,5 @@
 import { inferStatusOutcome, isRetryableStatus, parseRetryAfterMs } from '../resilience';
+import { isServerErrorStatus } from '../status';
 import type { RawResponse } from '../types';
 import { HttpError, isHttpError, type HttpErrorOutcome } from './http-error';
 import { extractErrorMessage, type ExtractErrorMessageOptions } from './messages';
@@ -25,7 +26,7 @@ export function createHttpStatusError(
     correlationId: string,
     options?: ExtractErrorMessageOptions,
 ): HttpError {
-    const isServerError = raw.status >= 500;
+    const isServerError = isServerErrorStatus(raw.status);
 
     return new HttpError({
         code: isServerError ? 'HTTP_SERVER_ERROR' : 'HTTP_CLIENT_ERROR',
