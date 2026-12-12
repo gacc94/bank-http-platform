@@ -1,3 +1,13 @@
+## 0.1.4 (2026-12-12)
+
+### 🚀 Features
+
+- **packages:** ✨ harden HTTP security, retry safety, error serialization and PATCH support ([d82086f](https://github.com/gacc94/bank-http-platform/commit/d82086f))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.3 (2026-12-10)
 
 ### 🩹 Fixes

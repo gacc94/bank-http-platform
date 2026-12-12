@@ -1,3 +1,20 @@
+## 0.1.4 (2026-12-12)
+
+### 🚀 Features
+
+- **packages:** ✨ harden HTTP security, retry safety, error serialization and PATCH support ([d82086f](https://github.com/gacc94/bank-http-platform/commit/d82086f))
+- **http-core:** ✨ coalesce re-entrant notifications and add onListenerError option ([7ca5d5b](https://github.com/gacc94/bank-http-platform/commit/7ca5d5b))
+
+### 🩹 Fixes
+
+- **http-core:** 🐛 harden URL validation, encodePath, header normalization and allowedOrigins ([7ee9078](https://github.com/gacc94/bank-http-platform/commit/7ee9078))
+- **http-core:** 🐛 sanitize telemetry URLs in HttpErrorContext and deduplicate retry safety ([f04427b](https://github.com/gacc94/bank-http-platform/commit/f04427b))
+- **http-core:** 🐛 harden Subscribable lifecycle, ExternalStore contract and snapshot tests ([a535803](https://github.com/gacc94/bank-http-platform/commit/a535803))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.3 (2026-12-10)
 
 ### 🚀 Features
