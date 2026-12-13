@@ -1,6 +1,6 @@
 {
     "name": "@bank-http/angular",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "description": "Angular Signals and DI adapter over @bank-http/core for standardized banking REST consumption.",
     "keywords": [
         "angular",
