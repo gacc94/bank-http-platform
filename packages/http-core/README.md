@@ -62,7 +62,13 @@ await api.delete<void>('/movements/mov-1001');
 
 ## Documentación completa
 
-Consulta la **[Guía completa de `@bank-http/core`](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/core.md)** para interceptores, reintentos, manejo de errores (`HttpError`, `outcome`, `reason`, `safe()`), validación con **Standard Schema v1** (Zod, Valibot, ArkType, Effect), estado de carga, caché opcional y testing.
+Consulta la **[Documentación de `@bank-http/core`](https://github.com/gacc94/bank-http-platform/tree/main/docs/frameworks/core#readme)** con guías dedicadas para:
+
+- [Interceptores](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/core/interceptors.md)
+- [Error Mappers](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/core/error-mappers.md)
+- [Error Handlers y `safe()`](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/core/error-handlers.md)
+- [Parseo y Standard Schema v1](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/core/parsing-and-schemas.md)
+- [Resiliencia, Estado y Testing](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/core/resilience-and-state.md)
 
 ## Compatibilidad
 

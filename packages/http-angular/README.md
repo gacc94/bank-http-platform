@@ -80,7 +80,13 @@ export class AccountsApiService {
 
 ## Documentación completa
 
-Consulta la **[Guía completa de `@bank-http/angular`](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/angular.md)** para `withHttp*` (interceptores, reintentos, `errorMapper`, `onError` con DI), validación con **Standard Schema v1** (Zod, Valibot, ArkType, Effect), carga global (`injectHttpLoading`), Signals reactivos (`injectResource`, `injectMutation`) y testing con `TestBed`.
+Consulta la **[Documentación de `@bank-http/angular`](https://github.com/gacc94/bank-http-platform/tree/main/docs/frameworks/angular#readme)** con guías dedicadas para:
+
+- [Interceptores (`withHttpInterceptors`)](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/angular/interceptors.md)
+- [Error Mappers (`withHttpErrorMapper`)](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/angular/error-mappers.md)
+- [Error Handlers (`withHttpErrorHandler`)](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/angular/error-handlers.md)
+- [Servicios y Parseo (Standard Schema v1)](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/angular/services-and-parsing.md)
+- [Signals reactivos y Testing](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/angular/signals-and-testing.md)
 
 ## Compatibilidad
 

@@ -73,7 +73,13 @@ export function useBankingApi() {
 
 ## Documentación completa
 
-Consulta la **[Guía completa de `@bank-http/react`](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/react.md)** para configuración avanzada (`createPlatformClient`, interceptores, reintentos, `errorMapper`, `onError`), validación con **Standard Schema v1** (Zod, Valibot, ArkType, Effect), carga global (`useHttpLoading`), hooks reactivos (`useResource`, `useMutation`) y testing.
+Consulta la **[Documentación de `@bank-http/react`](https://github.com/gacc94/bank-http-platform/tree/main/docs/frameworks/react#readme)** con guías dedicadas para:
+
+- [Interceptores](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/react/interceptors.md)
+- [Error Mappers](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/react/error-mappers.md)
+- [Error Handlers](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/react/error-handlers.md)
+- [Servicios y Parseo (Standard Schema v1)](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/react/services-and-parsing.md)
+- [Hooks reactivos y Testing](https://github.com/gacc94/bank-http-platform/blob/main/docs/frameworks/react/hooks-and-testing.md)
 
 ## Compatibilidad
 
