@@ -1,3 +1,14 @@
+## 0.1.6 (2026-12-13)
+
+### 🚀 Features
+
+- **apps:** ✨ validate API responses with Zod v4 Standard Schema and align React contracts ([1fb044f](https://github.com/gacc94/bank-http-platform/commit/1fb044f))
+- **adapters:** ✨ wire Standard Schema v1 parse across Angular and React ([9d65015](https://github.com/gacc94/bank-http-platform/commit/9d65015))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.5 (2026-12-12)
 
 ### 🚀 Features

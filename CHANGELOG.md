@@ -1,3 +1,21 @@
+## 0.1.6 (2026-12-13)
+
+### 🚀 Features
+
+- **adapters:** ✨ wire Standard Schema v1 parse across Angular and React ([9d65015](https://github.com/gacc94/bank-http-platform/commit/9d65015))
+- **apps:** ✨ validate API responses with Zod v4 Standard Schema and align React contracts ([1fb044f](https://github.com/gacc94/bank-http-platform/commit/1fb044f))
+- **apps:** ✨ enable View Transitions API across Angular and React views ([bb64a2f](https://github.com/gacc94/bank-http-platform/commit/bb64a2f))
+- **http-core:** ✨ support Standard Schema v1 in response parse ([2f82ba4](https://github.com/gacc94/bank-http-platform/commit/2f82ba4))
+
+### 🩹 Fixes
+
+- **http-core:** 🐛 align StandardSchemaV1 validate signature with spec v1.1 Options ([d022182](https://github.com/gacc94/bank-http-platform/commit/d022182))
+- **http-core:** 🐛 hide validation issues from enumeration and reject async fn parsers ([29474cc](https://github.com/gacc94/bank-http-platform/commit/29474cc))
+
+### ❤️ Thank You
+
+- Gustavo Caqui
+
 ## 0.1.5 (2026-12-12)
 
 ### 🚀 Features
