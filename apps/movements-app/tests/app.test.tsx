@@ -1,6 +1,6 @@
 import type { HttpTransport, RawResponse } from '@bank-http/react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/App';
 import type { Account, Movement } from '../src/domain/models/movement.model';
@@ -21,6 +21,9 @@ const MOCK_ACCOUNTS: Account[] = [
 ];
 
 describe('MovementsApp (Hexagonal Architecture)', () => {
+    afterEach(() => {
+        window.history.replaceState(null, '', '/');
+    });
     it('loads movements and registers a new movement through UseCases -> HttpMovementsRepository (useApiClient)', async () => {
         const movements: Movement[] = [
             {
@@ -259,5 +262,82 @@ describe('MovementsApp (Hexagonal Architecture)', () => {
             expect(screen.getAllByText(/PARSE_ERROR/i).length).toBeGreaterThanOrEqual(1);
             expect(screen.getAllByText(/corr-null-amount/).length).toBeGreaterThanOrEqual(1);
         });
+    });
+
+    it('uses document.startViewTransition when supported on movement selection', async () => {
+        const startViewTransition = vi.fn<(cb: () => void) => { finished: Promise<void> }>((cb) => {
+            cb();
+            return { finished: Promise.resolve() };
+        });
+        const original = (document as { startViewTransition?: unknown }).startViewTransition;
+        Object.defineProperty(document, 'startViewTransition', {
+            value: startViewTransition,
+            configurable: true,
+            writable: true,
+        });
+
+        try {
+            const fakeRepository: MovementsRepository = {
+                listAccounts: async () => MOCK_ACCOUNTS,
+                listMovements: async () => [
+                    {
+                        id: 'mov-vt-1',
+                        accountId: 'acc-101',
+                        type: 'CREDIT',
+                        amount: 320,
+                        currency: 'PEN',
+                        description: 'Transferencia con transición',
+                        date: '2026-12-08T12:00:00.000Z',
+                    },
+                ],
+                getMovementById: async () => ({
+                    id: 'mov-vt-1',
+                    accountId: 'acc-101',
+                    type: 'CREDIT',
+                    amount: 320,
+                    currency: 'PEN',
+                    description: 'Transferencia con transición',
+                    date: '2026-12-08T12:00:00.000Z',
+                }),
+                createMovement: async (input) => ({
+                    id: 'mov-vt-2',
+                    ...input,
+                    currency: 'PEN',
+                    date: '2026-12-08T13:00:00.000Z',
+                }),
+                deleteMovement: async () => {},
+                resetDemoData: async () => {},
+            };
+
+            render(<App repository={fakeRepository} simulation={new SimulationStore()} />);
+
+            const row = await screen.findByText('Transferencia con transición');
+            fireEvent.click(row);
+
+            await waitFor(() => {
+                expect(startViewTransition).toHaveBeenCalledTimes(1);
+                expect(window.location.pathname).toBe('/movements/mov-vt-1');
+                expect(screen.getByText('mov-vt-1')).toBeTruthy();
+                expect(screen.getByRole('button', { name: /Volver a movimientos/i })).toBeTruthy();
+            });
+
+            fireEvent.click(screen.getByRole('button', { name: /Volver a movimientos/i }));
+
+            await waitFor(() => {
+                expect(startViewTransition).toHaveBeenCalledTimes(2);
+                expect(window.location.pathname).toBe('/movements');
+                expect(screen.getByText('Transferencia con transición')).toBeTruthy();
+            });
+        } finally {
+            if (original === undefined) {
+                Reflect.deleteProperty(document, 'startViewTransition');
+            } else {
+                Object.defineProperty(document, 'startViewTransition', {
+                    value: original,
+                    configurable: true,
+                    writable: true,
+                });
+            }
+        }
     });
 });

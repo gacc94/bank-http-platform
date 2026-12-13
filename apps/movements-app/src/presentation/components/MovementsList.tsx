@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatDate, formatMoney, type Movement, type MovementType } from '../../domain/models/movement.model';
 import { useMovementsDependencies } from '../context/MovementsDependenciesContext';
 import { useAccountsOptions } from '../hooks/useAccountsOptions';
+import { runViewTransition } from '../utils/view-transition';
 
 interface MovementsListProps {
     readonly selectedId: string | null;
@@ -88,7 +89,13 @@ export function MovementsList({ selectedId, onSelect }: MovementsListProps) {
                 <div className="filters">
                     <label className="field">
                         <span>Cuenta</span>
-                        <select value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
+                        <select
+                            value={accountFilter}
+                            onChange={(e) => {
+                                const nextAccount = e.target.value;
+                                runViewTransition(() => setAccountFilter(nextAccount));
+                            }}
+                        >
                             <option value="">Todas</option>
                             {accounts.map((acc) => (
                                 <option key={acc.id} value={acc.id}>
@@ -100,7 +107,13 @@ export function MovementsList({ selectedId, onSelect }: MovementsListProps) {
 
                     <label className="field">
                         <span>Tipo</span>
-                        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as '' | MovementType)}>
+                        <select
+                            value={typeFilter}
+                            onChange={(e) => {
+                                const nextType = e.target.value as '' | MovementType;
+                                runViewTransition(() => setTypeFilter(nextType));
+                            }}
+                        >
                             <option value="">Todos</option>
                             <option value="DEBIT">Débitos</option>
                             <option value="CREDIT">Créditos</option>

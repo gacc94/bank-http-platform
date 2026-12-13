@@ -13,6 +13,7 @@ import {
     MovementsDependenciesProvider,
     useMovementsDependencies,
 } from './presentation/context/MovementsDependenciesContext';
+import { useMovementRoute } from './presentation/hooks/useMovementRoute';
 import { SimulationStore, useSimulationStore, type SimulationMode } from './presentation/state/simulation.store';
 
 const defaultSimulation = new SimulationStore();
@@ -23,7 +24,7 @@ function MovementsShell() {
     const { useCases, simulation } = useMovementsDependencies();
     const simState = useSimulationStore(simulation);
 
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const { movementId, openMovement, backToList } = useMovementRoute();
     const [notice, setNotice] = useState<string | null>(null);
 
     const handleMode = (mode: SimulationMode) => {
@@ -34,18 +35,18 @@ function MovementsShell() {
     const handleClearCache = () => {
         platform.clear();
         simulation.clearError();
-        setSelectedId(null);
-        simulation.notifyRefresh();
+        backToList();
         setNotice('Sesión y caché limpiadas (client.clear()).');
+        simulation.notifyRefresh();
     };
 
     const handleResetDemo = async () => {
         setNotice(null);
         simulation.setMode('normal');
         await useCases.resetDemoData.execute();
-        setSelectedId(null);
-        simulation.notifyRefresh();
+        backToList();
         setNotice('Datos simulados restaurados en @bank/mock-api.');
+        simulation.notifyRefresh();
     };
 
     return (
@@ -128,12 +129,24 @@ function MovementsShell() {
                     </div>
                 )}
 
-                <div className="workspace-grid">
-                    <MovementsList selectedId={selectedId} onSelect={setSelectedId} />
-                    <div className="side-stack">
-                        <MovementForm onCreated={(created) => setSelectedId(created.id)} />
-                        <MovementDetailPanel movementId={selectedId} onDeleted={() => setSelectedId(null)} />
-                    </div>
+                <div className="page-view">
+                    {movementId ? (
+                        <MovementDetailPanel
+                            movementId={movementId}
+                            onBack={backToList}
+                            onDeleted={() => {
+                                setNotice('Movimiento eliminado correctamente.');
+                                backToList();
+                            }}
+                        />
+                    ) : (
+                        <div className="workspace-grid">
+                            <MovementsList selectedId={null} onSelect={openMovement} />
+                            <div className="side-stack">
+                                <MovementForm onCreated={() => setNotice(null)} />
+                            </div>
+                        </div>
+                    )}
                 </div>
             </main>
         </>
