@@ -35,12 +35,12 @@ flowchart TD
 
 ### Reglas de frontera (validadas automáticamente con `oxlint`)
 
-| Paquete / Capa           | Puede importar                                                              | Prohibido importar                        |
-| ------------------------ | --------------------------------------------------------------------------- | ----------------------------------------- |
-| **`@bank-http/core`**    | Solo TypeScript / Web APIs estándar (`fetch`, `AbortController`, `Headers`) | `@angular/*`, `react`, `react-dom`, `vue` |
-| **`@bank-http/angular`** | `@bank-http/core` (`dependencies`), `@angular/core` (`peerDependencies`)    | `react`, `react-dom`, `vue`               |
-| **`@bank-http/react`**   | `@bank-http/core` (`dependencies`), `react` (`peerDependencies`)            | `@angular/*`, `vue`                       |
-| **`apps/*`**             | Su adaptador correspondiente (y tipos del core si aplica)                   | Imports relativos hacia `packages/*/src`  |
+| Paquete / Capa           | Puede importar                                                              | Prohibido importar                                    |
+| ------------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------- |
+| **`@bank-http/core`**    | Solo TypeScript / Web APIs estándar (`fetch`, `AbortController`, `Headers`) | `@angular/*`, `react`, `react-dom`, `vue`             |
+| **`@bank-http/angular`** | `@bank-http/core` (`dependencies`), `@angular/core` (`peerDependencies`)    | `react`, `react-dom`, `vue`                           |
+| **`@bank-http/react`**   | `@bank-http/core` (`dependencies`), `react` (`peerDependencies`)            | `@angular/*`, `vue`                                   |
+| **`apps/*`**             | Solo su adaptador (`@bank-http/angular` o `@bank-http/react`)               | `@bank-http/core`, `packages/*/src`, otros frameworks |
 
 > Cada consumidor declara el paquete como dependencia real del workspace (`workspace:*`), consumiendo el bundle compilado (`dist/` y `exports`), nunca archivos fuente internos.
 
@@ -48,36 +48,43 @@ flowchart TD
 
 ## 2. Arquitectura interna de `@bank-http/core`
 
-El core se divide en dos subcapas cohesionadas: **`http/`** (transporte, pipeline, resiliencia y errores) y **`state/`** (estado asíncrono agnóstico mediante `Subscribable`).
+El core se divide en dos subcapas cohesionadas: **`http/`** (transporte, pipeline, resiliencia y errores — utilizada directamente por las apps consumidoras) y **`state/`** (capa reactiva opcional con caché, deduplicación e invalidación sobre `Subscribable`).
 
 ```mermaid
 flowchart LR
-    subgraph StateLayer["Subcapa state/ (Observer Push/Pull)"]
+    subgraph StateLayer["Subcapa state/ (Opcional — Observer Push/Pull)"]
         PC["PlatformClient (cache, invalidate, clear)"]
         RES["Resource<T> (dedupe, cancel, snapshot)"]
+        PRV["ParsedResourceView<T> (vistas parse)"]
         MUT["Mutation<TVars, TData> (mutateAsync, invalidate)"]
         SUB["Subscribable (subscribe / notify)"]
         RES -.-> SUB
         MUT -.-> SUB
         PC --> RES
+        PC --> PRV
         PC --> MUT
+        PRV --> RES
     end
 
     subgraph HttpLayer["Subcapa http/ (Ports & Adapters + Pipeline)"]
-        API["ApiClient (get, post, put, delete)"]
+        API["ApiClient (get, post, put, patch, delete)"]
         LOAD["LoadingManager (global + por ruta)"]
         PIPE["Interceptor Pipeline (req, next)"]
         RSL["Resilience (Timeout + Retry idempotente)"]
+        PARSE["Parser (Standard Schema v1 / fn)"]
         PORT["HttpTransport (Port)"]
         FT["FetchTransport (fetch + AbortController)"]
-        ERR["ErrorNormalizer -> HttpError"]
+        ERR["Errors (HttpError + errorMapper + onError)"]
 
         LOAD -.-> SUB
         API --> LOAD
         API --> PIPE
+        API --> PARSE
+        API --> ERR
         PIPE --> RSL
         RSL --> PORT
         PORT --> FT
+        FT --> ERR
         RSL --> ERR
     end
 
@@ -86,53 +93,67 @@ flowchart LR
 
 ---
 
-## 3. Flujo de una petición y ciclo de estados
+## 3. Flujo de una petición y ciclo de estados (apps consumidoras)
 
-### Secuencia de lectura reactiva y mutación con invalidación
+Tanto `apps/accounts-app` (Angular) como `apps/movements-app` (React) consumen el cliente base (`injectApiClient()` / `useApiClient()`) y el estado global de carga (`injectHttpLoading()` / `useHttpLoading()`) dentro de una arquitectura hexagonal (**UI → Caso de uso → Puerto/Repositorio → `ApiClient`**), sin utilizar la subcapa opcional `state/`.
+
+### Secuencia real de lectura (`GET`) y escritura (`POST`)
 
 ```mermaid
 sequenceDiagram
-    participant UI as Componente (Angular / React)
-    participant AD as Adapter (@bank-http/angular o react)
-    participant RES as Resource / Mutation (http-core)
-    participant API as ApiClient + Interceptores
-    participant TR as FetchTransport (fetch)
+    participant UI as UI / Página (Angular o React)
+    participant UC as Caso de uso (application/)
+    participant REPO as Repositorio HTTP (infrastructure/)
+    participant API as ApiClient + Interceptores (@bank-http/core)
+    participant TR as FetchTransport -> mock-api
 
-    UI->>AD: injectResource("/movements", ...) / useResource("/movements", ...)
-    AD->>RES: subscribe(listener) + fetchIfIdle()
-    RES->>API: get("/movements", signal)
-    API->>API: LoadingManager.start("/movements")
-    API->>TR: send(NormalizedRequest)
+    Note over UI,TR: Lectura (GET /accounts o GET /movements) con parse en pipeline y loading global
+    UI->>UC: execute(filter, abortController.signal)
+    UC->>REPO: findAll(filter, signal) / listMovements(filter, signal)
+    REPO->>API: get(path, { params, signal, parse })
+    API->>API: LoadingManager.start(routeKey)
+    API-->>UI: notify() -> injectHttpLoading() / useHttpLoading() = true
+    API->>TR: simulationInterceptor -> executeWithRetry -> send(NormalizedRequest)
     TR-->>API: RawResponse (200 OK)
-    API->>API: LoadingManager.stop("/movements")
-    API-->>RES: HttpResponse<Movement[]>
-    RES-->>AD: notify() -> getSnapshot()
-    AD-->>UI: Actualiza Signal / Hook automáticamente
+    API->>API: parse (Valibot Standard Schema) + LoadingManager.stop(routeKey)
+    API-->>UI: notify() -> isGlobalLoading = false
+    API-->>REPO: HttpResponse<T[]>
+    REPO-->>UC: T[] (dominio validado)
+    UC-->>UI: Actualiza signal() / useState()
 
-    Note over UI,TR: Registro de movimiento (POST) con invalidación automática
-    UI->>AD: createMovement.mutate(payload)
-    AD->>RES: Mutation.mutateAsync(payload)
-    RES->>API: post("/movements", payload)
-    API->>TR: send(POST)
-    TR-->>API: 201 Created
-    RES->>RES: PlatformClient.invalidate("/movements")
-    RES-->>UI: Refresca la lista activa sin código extra
+    Note over UI,TR: Escritura (POST /movements sin retry automático; PUT /accounts/:id y DELETE sí son idempotentes)
+    UI->>UC: registerMovement.execute(input)
+    UC->>REPO: createMovement(input)
+    REPO->>API: post("/movements", input, { parse: movementSchema })
+    API->>TR: simulationInterceptor -> sin retry en POST -> send(POST)
+    alt 201 Created
+        TR-->>API: RawResponse (201)
+        API-->>REPO: HttpResponse<Movement> (parseado)
+        REPO-->>UC: Movement
+        UC-->>UI: Muestra confirmación y refresca listado
+    else Error HTTP / Timeout / Red
+        TR-->>API: Fallo normalizado a HttpError
+        API->>API: bankingErrorMapper -> telemetryErrorHandler (onError)
+        API-->>UI: Rechaza con HttpError (code, message, correlationId)
+    end
 ```
 
-### Máquina de estados de `Resource<T>`
+### Ciclo de estados de una petición en la UI y `ApiClient`
 
 ```mermaid
 stateDiagram-v2
     [*] --> idle
-    idle --> loading: fetch() sin data previa
-    loading --> success: respuesta 2xx (isFetching = false)
-    loading --> error: HttpError normalizado (isFetching = false)
-    success --> success: refetch() mantiene data previa (isFetching = true -> false)
-    success --> error: refetch() falla (error actualizado)
-    error --> loading: refetch() sin data previa
-    error --> success: refetch() exitoso
-    loading --> idle: cancel() / reset()
+    idle --> loading: UI crea AbortController y ejecuta Caso de Uso (LoadingManager.start)
+    loading --> loading: Retry automático solo en idempotentes (GET/PUT/DELETE)
+    loading --> success: 2xx + parse válido (LoadingManager.stop, actualiza signal/state)
+    loading --> error: HttpError tras errorMapper y onError (LoadingManager.stop)
+    loading --> aborted: AbortController.abort() en unmount o cambio de filtros (sin onError)
+    error --> loading: Reintento manual desde la UI
+    success --> loading: Cambio de filtros o refresco tras POST/PUT
+    aborted --> [*]
 ```
+
+> **Nota:** La subcapa opcional `state/` (`PlatformClient`, `Resource`, `Mutation`, `injectResource`, `useResource`) está implementada y testeada en los paquetes para equipos que requieran caché compartida e invalidación automática por prefijo; las apps demo usan `ApiClient` + arquitectura hexagonal directamente.
 
 ---
 
@@ -151,6 +172,7 @@ bank-http-platform/
 │   ├── getting-started.md                  # Ejecución local y flujos de demostración
 │   ├── architecture.md                     # Este documento
 │   ├── requirements.md                     # Requerimientos funcionales, técnicos y criterios de aceptación
+│   ├── frameworks/                         # Guías modulares por tecnología (Core, Angular, React)
 │   └── adr/                                # Architecture Decision Records (ADRs)
 │       ├── 001-headless-core-and-adapters.md
 │       ├── 002-fetch-transport-and-resilience.md
@@ -160,20 +182,26 @@ bank-http-platform/
 │   ├── http-core/                          # @bank-http/core (0 deps de UI, núcleo agnóstico)
 │   │   ├── src/
 │   │   │   ├── primitives/
-│   │   │   │   └── subscribable.ts         # Primitiva Observer Push/Pull (0 imports internos)
+│   │   │   │   └── subscribable.ts         # Primitiva Observer Push/Pull + ExternalStore (0 imports internos)
 │   │   │   ├── utils/
-│   │   │   │   ├── url.ts                  # normalizeRoutePath, buildRequestUrl (WHATWG + allowedOrigins), encodePath
-│   │   │   │   └── headers.ts              # mergeHeaders, hasHeaderCaseInsensitive
+│   │   │   │   ├── abort.ts                # combineAbortSignals con limpieza sin fugas
+│   │   │   │   ├── crypto.ts               # tryGenerateCryptoUuid sobre Web Crypto CSPRNG
+│   │   │   │   ├── headers.ts              # mergeHeaders, getHeaderCaseInsensitive, hasHeaderCaseInsensitive
+│   │   │   │   ├── timers.ts               # isValidTimerMs (límite seguro 32-bit de setTimeout)
+│   │   │   │   └── url.ts                  # normalizeRoutePath, buildRequestUrl, encodePath, sanitizeUrlForTelemetry
 │   │   │   ├── http/
-│   │   │   │   ├── api-client.ts           # ApiClient (get, post, put, delete, parse, Idempotency-Key, deadlineMs)
-│   │   │   │   ├── errors.ts               # HttpError, HttpErrorCode, isHttpError, sanitización y composición
+│   │   │   │   ├── api-client.ts           # ApiClient (get, post, put, patch, delete, isApiClient, parse, deadlineMs)
+│   │   │   │   ├── errors/                 # HttpError, clasificación, RFC 7807 Problem Details, sanitización y toJSON
 │   │   │   │   ├── interceptors.ts         # Pipeline middleware (req, next)
-│   │   │   │   ├── loading-manager.ts      # Estado de carga global y por ruta (Subscribable)
-│   │   │   │   ├── resilience.ts           # Timeout, Retry-After y retry idempotente con full jitter
+│   │   │   │   ├── loading-manager.ts      # Estado de carga global y por ruta (ReadonlyLoadingState + Subscribable)
+│   │   │   │   ├── parser.ts               # Standard Schema v1 (Valibot/Zod/ArkType) + funciones síncronas
+│   │   │   │   ├── resilience.ts           # Timeout, Retry-After, retry idempotente y withUnknownOutcomeSafety
+│   │   │   │   ├── status.ts               # Clasificación de códigos HTTP y semántica de reintento
 │   │   │   │   ├── transport.ts            # Puerto HttpTransport + FetchTransport
 │   │   │   │   └── types.ts                # Contratos públicos HTTP
 │   │   │   ├── state/
-│   │   │   │   ├── key.ts                  # Hash determinista, isInactiveResourceInput y normalización de claves
+│   │   │   │   ├── key.ts                  # ResourceRequest, hash determinista, isInactiveResourceInput y claves
+│   │   │   │   ├── parsed-resource-view.ts # ParsedResourceView<T> (vistas memoizadas por parser)
 │   │   │   │   ├── resource.ts             # Resource<T> (máquina de estados, dedupe, cancelación)
 │   │   │   │   ├── mutation.ts             # Mutation<TVars, TData> (mutateAsync, invalidación)
 │   │   │   │   └── platform-client.ts      # PlatformClient (cache, GC, vistas parse, invalidate, clear)
@@ -220,13 +248,14 @@ bank-http-platform/
 
 ## 5. Patrones de diseño aplicados
 
-| Patrón                                    | Ubicación                                                   | Problema que resuelve                                                                                               |
-| ----------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **Observer (Push/Pull — External Store)** | `Subscribable`, `LoadingManager`, `Resource`, `Mutation`    | Notifica cambios con snapshots inmutables compatibles con Signals (Angular) y `useSyncExternalStore` (React).       |
-| **Ports & Adapters (Strategy)**           | `HttpTransport` → `FetchTransport` / `MockTransport`        | Desacopla el core del motor de red (`fetch` intercambiable por `XHR`, `Axios` o mock determinista).                 |
-| **Chain of Responsibility (Middleware)**  | `Interceptor` `(req, next) => Promise<HttpResponse>`        | Permite inyectar auth, trazabilidad (`X-Correlation-Id`), logging o manejo 401 sin modificar el core (Open/Closed). |
-| **Factory + Facade**                      | `createPlatformClient(config)` y `provideHttpPlatform(...)` | Instancias aisladas por app/microfrontend (sin singletons globales) y configuración en 1 línea.                     |
-| **Finite State Machine**                  | `Resource<T>` (`idle` / `loading` / `success` / `error`)    | Evita estados imposibles y controla _race conditions_ con `AbortController`.                                        |
+| Patrón                                    | Ubicación                                                                                         | Problema que resuelve                                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Observer (Push/Pull — External Store)** | `Subscribable`, `LoadingManager`, `Resource`, `Mutation`                                          | Notifica cambios con snapshots inmutables compatibles con Signals (Angular) y `useSyncExternalStore` (React).       |
+| **Ports & Adapters (Strategy)**           | `HttpTransport` → `FetchTransport` / `MockTransport`                                              | Desacopla el core del motor de red (`fetch` intercambiable por `XHR`, `Axios` o mock determinista).                 |
+| **Chain of Responsibility (Middleware)**  | `Interceptor` `(req, next) => Promise<HttpResponse>`                                              | Permite inyectar auth, trazabilidad (`X-Correlation-Id`), logging o manejo 401 sin modificar el core (Open/Closed). |
+| **Factory + Facade**                      | `createPlatformClient(config)` y `provideHttpPlatform(...)`                                       | Instancias aisladas por app/microfrontend (sin singletons globales) y configuración en 1 línea.                     |
+| **Finite State Machine**                  | `Resource<T>` (opcional) y ciclo de petición en UI (`idle`/`loading`/`success`/`error`/`aborted`) | Evita estados imposibles y controla _race conditions_ con `AbortController`.                                        |
+| **Adapter / Interop (Standard Schema)**   | `parser.ts` (`StandardSchemaV1` + mappers puros)                                                  | Valida payloads con Valibot/Zod/ArkType/Effect en frontera sin añadir dependencias al core.                         |
 
 ## Referencias
 
