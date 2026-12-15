@@ -101,39 +101,39 @@ Tanto `apps/accounts-app` (Angular) como `apps/movements-app` (React) consumen e
 
 ```mermaid
 sequenceDiagram
-    participant UI as UI / Página (Angular o React)
-    participant UC as Caso de uso (application/)
-    participant REPO as Repositorio HTTP (infrastructure/)
-    participant API as ApiClient + Interceptores (@bank-http/core)
-    participant TR as FetchTransport -> mock-api
+    participant UI as UI o Página (Angular / React)
+    participant UC as Caso de uso (application)
+    participant REPO as Repositorio HTTP (infrastructure)
+    participant API as ApiClient e Interceptores (@bank-http/core)
+    participant TR as FetchTransport y mock-api
 
     Note over UI,TR: Lectura (GET /accounts o GET /movements) con parse en pipeline y loading global
     UI->>UC: execute(filter, abortController.signal)
-    UC->>REPO: findAll(filter, signal) / listMovements(filter, signal)
-    REPO->>API: get(path, { params, signal, parse })
+    UC->>REPO: findAll(filter, signal) o listMovements(filter, signal)
+    REPO->>API: get(path, params, signal, parse)
     API->>API: LoadingManager.start(routeKey)
-    API-->>UI: notify() -> injectHttpLoading() / useHttpLoading() = true
-    API->>TR: simulationInterceptor -> executeWithRetry -> send(NormalizedRequest)
+    API-->>UI: notify() actualiza injectHttpLoading() o useHttpLoading() a true
+    API->>TR: simulationInterceptor, executeWithRetry y send(NormalizedRequest)
     TR-->>API: RawResponse (200 OK)
-    API->>API: parse (Valibot Standard Schema) + LoadingManager.stop(routeKey)
-    API-->>UI: notify() -> isGlobalLoading = false
-    API-->>REPO: HttpResponse<T[]>
+    API->>API: parse (Valibot Standard Schema) y LoadingManager.stop(routeKey)
+    API-->>UI: notify() actualiza isGlobalLoading a false
+    API-->>REPO: HttpResponse (T[])
     REPO-->>UC: T[] (dominio validado)
-    UC-->>UI: Actualiza signal() / useState()
+    UC-->>UI: Actualiza signal() o useState()
 
-    Note over UI,TR: Escritura (POST /movements sin retry automático; PUT /accounts/:id y DELETE sí son idempotentes)
+    Note over UI,TR: Escritura (POST /movements sin retry automático, PUT /accounts y DELETE sí son idempotentes)
     UI->>UC: registerMovement.execute(input)
     UC->>REPO: createMovement(input)
-    REPO->>API: post("/movements", input, { parse: movementSchema })
-    API->>TR: simulationInterceptor -> sin retry en POST -> send(POST)
+    REPO->>API: post("/movements", input, parse)
+    API->>TR: simulationInterceptor, sin retry en POST, send(POST)
     alt 201 Created
         TR-->>API: RawResponse (201)
-        API-->>REPO: HttpResponse<Movement> (parseado)
+        API-->>REPO: HttpResponse (Movement parseado)
         REPO-->>UC: Movement
         UC-->>UI: Muestra confirmación y refresca listado
-    else Error HTTP / Timeout / Red
+    else Error HTTP, Timeout o Red
         TR-->>API: Fallo normalizado a HttpError
-        API->>API: bankingErrorMapper -> telemetryErrorHandler (onError)
+        API->>API: bankingErrorMapper y telemetryErrorHandler (onError)
         API-->>UI: Rechaza con HttpError (code, message, correlationId)
     end
 ```
@@ -144,12 +144,12 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> idle
     idle --> loading: UI crea AbortController y ejecuta Caso de Uso (LoadingManager.start)
-    loading --> loading: Retry automático solo en idempotentes (GET/PUT/DELETE)
-    loading --> success: 2xx + parse válido (LoadingManager.stop, actualiza signal/state)
+    loading --> loading: Retry automático solo en idempotentes (GET, PUT, DELETE)
+    loading --> success: 2xx y parse válido (LoadingManager.stop, actualiza signal o state)
     loading --> error: HttpError tras errorMapper y onError (LoadingManager.stop)
     loading --> aborted: AbortController.abort() en unmount o cambio de filtros (sin onError)
     error --> loading: Reintento manual desde la UI
-    success --> loading: Cambio de filtros o refresco tras POST/PUT
+    success --> loading: Cambio de filtros o refresco tras POST o PUT
     aborted --> [*]
 ```
 
