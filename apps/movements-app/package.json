@@ -17,7 +17,7 @@
         "@bank-http/react": "workspace:*",
         "react": "^19.1.0",
         "react-dom": "^19.1.0",
-        "zod": "^4.6.7"
+        "valibot": "^1.6.0"
     },
     "devDependencies": {
         "@testing-library/react": "^16.3.0",

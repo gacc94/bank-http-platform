@@ -224,7 +224,7 @@ describe('MovementsApp (Hexagonal Architecture)', () => {
         });
     });
 
-    it('rejects null monetary amounts via Zod Standard Schema instead of coercing null to zero', async () => {
+    it('rejects null monetary amounts via Valibot Standard Schema instead of coercing null to zero', async () => {
         const transport: HttpTransport = {
             send: async (req): Promise<RawResponse> => {
                 const pathname = new URL(req.url).pathname;
@@ -261,6 +261,43 @@ describe('MovementsApp (Hexagonal Architecture)', () => {
         await waitFor(() => {
             expect(screen.getAllByText(/PARSE_ERROR/i).length).toBeGreaterThanOrEqual(1);
             expect(screen.getAllByText(/corr-null-amount/).length).toBeGreaterThanOrEqual(1);
+        });
+    });
+
+    it('transforms numeric string amounts via Valibot Standard Schema', async () => {
+        const transport: HttpTransport = {
+            send: async (req): Promise<RawResponse> => {
+                const pathname = new URL(req.url).pathname;
+                if (pathname.endsWith('/accounts')) {
+                    return { status: 200, ok: true, headers: new Headers(), data: MOCK_ACCOUNTS };
+                }
+                return {
+                    status: 200,
+                    ok: true,
+                    headers: new Headers(),
+                    data: [
+                        {
+                            id: 'mov-str-1',
+                            accountId: 'acc-101',
+                            type: 'CREDIT',
+                            amount: '1250.50',
+                            currency: 'PEN',
+                            description: 'Abono con monto en texto',
+                            date: '2026-12-08T10:00:00.000Z',
+                        },
+                    ],
+                };
+            },
+        };
+
+        const simulation = new SimulationStore();
+        const client = createMovementsPlatformClient(simulation, { transport });
+
+        render(<App client={client} simulation={simulation} />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Abono con monto en texto')).toBeTruthy();
+            expect(screen.getByText(/\+S\/\s*1,250\.50/)).toBeTruthy();
         });
     });
 
